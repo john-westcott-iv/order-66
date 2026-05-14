@@ -1,0 +1,45 @@
+# Moff: Validate Pipeline
+# Runs padawan linter on an existing pipeline YAML.
+
+pipeline:
+  name: Moff - Validate Pipeline
+  description: Validate an Order 66 pipeline YAML file
+
+vars:
+  order66_skill_path: .claude/skills/order-66
+
+steps:
+  - name: Get pipeline path
+    prompt_user:
+      message: >-
+        Which pipeline YAML file do you want to validate?
+        Provide the file path (e.g. .claude/skills/my-skill/assets/pipeline.yml).
+      response:
+        path: "string - path to the pipeline YAML file"
+    register: target
+
+  - name: Run padawan linter
+    bash:
+      command: >-
+        cd {{ order66_skill_path }}/scripts &&
+        python3 -m order66.padawan {{ target.path }} --strict --json
+    register: lint_result
+
+  - name: Present findings
+    evaluate:
+      prompt: >-
+        The padawan linter returned: {{ lint_result }}
+
+        Present the findings to the user in a clear, actionable format:
+        - Group by severity (errors first, then warnings, then info)
+        - For each finding, explain what's wrong and how to fix it
+        - If everything passed, congratulate them
+      response:
+        summary: "string - human-readable summary of findings"
+        error_count: "integer - number of errors"
+        warning_count: "integer - number of warnings"
+    register: review
+
+  - name: Show results
+    message:
+      text: "{{ review.summary }}"

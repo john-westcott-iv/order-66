@@ -1,0 +1,211 @@
+# Moff: Create Pipeline
+# This Order 66 pipeline guides users through creating a new pipeline YAML.
+# Yes, it's a pipeline that creates pipelines. Very meta.
+
+pipeline:
+  name: Moff - Create Pipeline
+  description: Interactive pipeline YAML builder for Order 66
+
+vars:
+  order66_skill_path: .claude/skills/order-66
+  modules: ["skill", "bash", "evaluate", "prompt_user", "message", "allow_restart"]
+  targets: ["orders", "orchestrator", "sub_agent", "user"]
+  containers: ["block", "parallel"]
+  modifiers: ["when", "loop", "register", "retries", "until", "goto", "target"]
+
+steps:
+  # ============================================================
+  # Step 1: Gather pipeline metadata
+  # ============================================================
+  - name: Get pipeline name and description
+    prompt_user:
+      message: >-
+        Let's create a new Order 66 pipeline.
+
+        What should this pipeline be called? Also provide a brief description
+        of what it does.
+      response:
+        name: "string - pipeline name (e.g. 'My Deploy Pipeline')"
+        description: "string - what this pipeline does"
+        output_path: "string - file path to write the YAML (e.g. .claude/skills/my-skill/assets/pipeline.yml)"
+    register: pipeline_meta
+
+  # ============================================================
+  # Step 2: Gather pipeline variables
+  # ============================================================
+  - name: Define pipeline variables
+    prompt_user:
+      message: >-
+        What variables does your pipeline need? These are defaults that steps
+        can reference via Jinja2 (e.g. {{ max_retries }}).
+
+        Common examples:
+        - max_retries: 3
+        - timeout: 3600
+        - team_channel: "#my-team"
+
+        Provide them as key: value pairs, or say "none" if no variables needed.
+      response:
+        variables: "object - key/value pairs of pipeline variables, or empty object"
+    register: pipeline_vars
+
+  # ============================================================
+  # Step 3: Build steps interactively
+  # ============================================================
+  - name: Explain available modules
+    message:
+      text: >-
+        Now let's define the steps. Each step uses a module:
+
+        **Modules:**
+        - **skill** — invoke a Claude Code skill (target: orchestrator or sub_agent)
+        - **bash** — run a shell command (target: orders, runs internally)
+        - **evaluate** — ask the LLM to reason and return structured JSON
+        - **prompt_user** — ask the user for input
+        - **message** — display info to the user (no response)
+        - **allow_restart** — save state and exit, resume later
+
+        **Containers:**
+        - **block** — sequential steps with rescue (on failure) and always (cleanup)
+        - **parallel** — run multiple steps concurrently
+
+        **Modifiers (add to any step):**
+        - **when** — skip step if condition is false
+        - **loop** — iterate over a list
+        - **register** — store result in a variable
+        - **retries/until** — retry until condition met
+        - **goto** — jump to a named step
+        - **target** — override who executes (orders/orchestrator/sub_agent/user)
+
+  - name: Collect steps
+    evaluate:
+      prompt: >-
+        Guide the user through building their pipeline steps interactively.
+
+        For each step, ask:
+        1. What should this step do? (description)
+        2. Which module? (skill/bash/evaluate/prompt_user/message/allow_restart)
+        3. Module-specific params (skill name, command, prompt text, etc.)
+        4. Any modifiers? (when, loop, register, retries, target, goto)
+        5. Want to add another step, or are we done?
+
+        If the user describes something complex, suggest using block/rescue/always
+        or parallel containers.
+
+        Build the complete steps list as YAML-compatible data.
+
+        Pipeline context:
+        - Name: {{ pipeline_meta.name }}
+        - Description: {{ pipeline_meta.description }}
+        - Variables: {{ pipeline_vars.variables }}
+
+        When the user says they're done, respond with the complete steps list.
+      response:
+        steps: "list - the complete list of pipeline steps in Order 66 YAML format"
+        done: "boolean - true when user has finished adding steps"
+    register: steps_result
+
+  # ============================================================
+  # Step 4: Assemble and validate
+  # ============================================================
+  - name: Assemble pipeline YAML
+    evaluate:
+      prompt: >-
+        Assemble the complete Order 66 pipeline YAML from the collected data:
+
+        Pipeline:
+          name: {{ pipeline_meta.name }}
+          description: {{ pipeline_meta.description }}
+
+        Variables: {{ pipeline_vars.variables }}
+
+        Steps: {{ steps_result.steps }}
+
+        Generate the complete YAML content as a string. Use proper indentation
+        (2 spaces). Include helpful comments for each phase/section.
+      response:
+        yaml_content: "string - the complete pipeline YAML file content"
+    register: assembled
+
+  - name: Validate with padawan
+    bash:
+      command: >-
+        echo '{{ assembled.yaml_content }}' > /tmp/moff-draft-pipeline.yml &&
+        cd {{ order66_skill_path }}/scripts &&
+        python3 -m order66.padawan /tmp/moff-draft-pipeline.yml --strict --json
+    register: validation
+
+  - name: Show validation results
+    evaluate:
+      prompt: >-
+        The pipeline linter returned: {{ validation }}
+
+        If there are errors, explain each one clearly and suggest fixes.
+        If there are only warnings or info, explain them but note the pipeline
+        is usable.
+        If validation passed, confirm the pipeline is valid.
+      response:
+        valid: "boolean - whether the pipeline passed validation"
+        issues: "list - human-readable explanation of any issues"
+        fixes_needed: "boolean - whether fixes are required before writing"
+    register: validation_review
+
+  # ============================================================
+  # Step 5: Fix issues if needed
+  # ============================================================
+  - name: Fix validation errors
+    evaluate:
+      prompt: >-
+        The pipeline had validation issues:
+        {{ validation_review.issues }}
+
+        Original YAML: {{ assembled.yaml_content }}
+
+        Fix the issues and produce corrected YAML content.
+      response:
+        yaml_content: "string - the corrected pipeline YAML"
+    when: "{{ validation_review.fixes_needed }}"
+    register: fixed
+    retries: 3
+    until: "{{ not validation_review.fixes_needed }}"
+    on_retries_exhausted: pause_for_user
+
+  # ============================================================
+  # Step 6: Write the file
+  # ============================================================
+  - name: Confirm before writing
+    prompt_user:
+      message: >-
+        Pipeline is ready to write to: {{ pipeline_meta.output_path }}
+
+        Want me to write it?
+      response:
+        confirmed: "boolean"
+    register: write_confirm
+
+  - name: Write pipeline file
+    evaluate:
+      prompt: >-
+        Write the pipeline YAML to {{ pipeline_meta.output_path }}.
+        Content: {{ fixed.yaml_content | default(assembled.yaml_content) }}
+
+        Use the Write tool to create the file.
+      response:
+        written: "boolean - whether the file was written successfully"
+        path: "string - the path that was written"
+    when: "{{ write_confirm.confirmed }}"
+    register: write_result
+
+  - name: Done
+    message:
+      text: >-
+        Pipeline created at {{ write_result.path | default(pipeline_meta.output_path) }}.
+
+        To run it:
+          python3 .claude/skills/order-66/scripts/parse_orders.py \
+            {{ write_result.path | default(pipeline_meta.output_path) }} \
+            --init --chain-code <your-identifier>
+
+        To validate it later:
+          cd .claude/skills/order-66/scripts && \
+          python3 -m order66.padawan {{ write_result.path | default(pipeline_meta.output_path) }}
