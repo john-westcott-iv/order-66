@@ -60,7 +60,3 @@ Repeat until the action is `complete`, `error`, or `allow_restart`:
 - `error` → report error
 - `allow_restart` → display message, exit (same invocation will resume next time)
 - `pause` → retries exhausted, wait for user guidance, then call without `--result` to resume
-
-## State
-
-Stored at `~/.config/order-66/<hash>.state.json`. The hash is computed from the pipeline path and run vars — same inputs always map to the same state file. This enables automatic resume without explicit identifiers.
