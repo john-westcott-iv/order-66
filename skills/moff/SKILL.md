@@ -2,11 +2,9 @@
 name: moff
 description: "Create and validate Order 66 pipeline YAML files."
 argument-hint: "create | validate [pipeline-path]"
-model: claude-opus-4-6
+model: claude-haiku-4-5-20251001
 allowed-tools:
   - Skill(order-66)
-  - Read
-  - Write
 ---
 
 # Moff
