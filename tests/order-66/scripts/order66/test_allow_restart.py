@@ -13,9 +13,9 @@ class TestAllowRestart:
                 {"name": "After", "message": {"text": "resumed"}},
             ],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        engine.initialize()
-        instruction = engine.advance({"status": "success", "result": {"done": True}})
+        engine = PipelineEngine(path)
+        engine.execute()
+        instruction = engine.execute({"status": "success", "result": {"done": True}})
         assert instruction["action"] == "allow_restart"
         assert "Come back later" in instruction["message"]
         state = engine._load_state()
@@ -30,9 +30,13 @@ class TestAllowRestart:
                 {"name": "After", "message": {"text": "resumed"}},
             ],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        engine.initialize()
-        engine.advance({"status": "success", "result": {"done": True}})
-        instruction = engine.advance(None)
+        engine = PipelineEngine(path)
+        engine.execute()
+        engine.execute({"status": "success", "result": {"done": True}})
+        # Simulate re-invocation — execute with no result triggers resume prompt
+        instruction = engine.execute()
+        assert instruction["action"] == "prompt_user"
+        # User chooses resume
+        instruction = engine.execute({"decision": "resume"})
         assert instruction["action"] == "message"
         assert instruction["text"] == "resumed"

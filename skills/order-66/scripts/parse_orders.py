@@ -7,10 +7,10 @@ conditionals, block/rescue/always, goto, loops) is deterministic Python —
 the orchestrator just executes what it's told.
 
 Usage:
-    python3 parse_orders.py <pipeline.yml> --init --chain-code AAP-12345
-    python3 parse_orders.py <pipeline.yml> --chain-code AAP-12345 --result '{"status":"success"}'
-    python3 parse_orders.py <pipeline.yml> --chain-code AAP-12345 --result-file /tmp/r.json
-    python3 parse_orders.py <pipeline.yml> --chain-code AAP-12345 --status
+    python3 parse_orders.py <pipeline.yml> --vars '{"jira_key": "AAP-12345"}'
+    python3 parse_orders.py <pipeline.yml> --vars '{"jira_key": "AAP-12345"}' --result '{"status":"success"}'
+    python3 parse_orders.py <pipeline.yml> --vars '{"jira_key": "AAP-12345"}' --result-file /tmp/r.json
+    python3 parse_orders.py <pipeline.yml> --vars '{"jira_key": "AAP-12345"}' --status
 """
 
 import argparse
@@ -40,20 +40,42 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("pipeline", help="Path to the pipeline YAML file")
-    parser.add_argument("--init", action="store_true", help="Initialize a new pipeline run")
-    parser.add_argument("--chain-code", required=True, help="Unique identifier for this pipeline run")
+    parser.add_argument("--vars", help="JSON object of run variables (identifies the run and seeds pipeline context)")
     parser.add_argument("--result", help="JSON result from the previous instruction")
     parser.add_argument("--result-file", help="Path to a file containing the JSON result")
     parser.add_argument("--status", action="store_true", help="Show current status without advancing")
     return parser
 
 
+def _parse_vars(raw: str | None) -> dict:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            print(json.dumps({
+                "action": "error",
+                "message": "--vars must be a JSON object",
+                "step_name": None,
+            }, indent=2))
+            sys.exit(1)
+        return parsed
+    except json.JSONDecodeError as e:
+        print(json.dumps({
+            "action": "error",
+            "message": f"Invalid JSON in --vars: {e}",
+            "step_name": None,
+        }, indent=2))
+        sys.exit(1)
+
+
 def main():
     parser = build_parser()
     args = parser.parse_args()
+    run_vars = _parse_vars(args.vars)
 
     try:
-        engine = PipelineEngine(args.pipeline, args.chain_code)
+        engine = PipelineEngine(args.pipeline, run_vars=run_vars)
     except (FileNotFoundError, ValueError) as e:
         output = {"action": "error", "message": str(e), "step_name": None}
         print(json.dumps(output, indent=2))
@@ -65,13 +87,6 @@ def main():
             print(json.dumps(status, indent=2))
         except FileNotFoundError as e:
             print(json.dumps({"action": "error", "message": str(e)}, indent=2))
-            sys.exit(1)
-        return
-
-    if args.init:
-        output = engine.initialize()
-        print(json.dumps(output, indent=2))
-        if output.get("action") == "error":
             sys.exit(1)
         return
 
@@ -99,7 +114,7 @@ def main():
             result = json.load(f)
 
     try:
-        output = engine.advance(result)
+        output = engine.execute(result)
         print(json.dumps(output, indent=2))
         if output.get("action") in ("error",):
             sys.exit(1)

@@ -9,17 +9,25 @@ from parse_orders import build_parser  # noqa: E402, I001
 
 
 class TestCLI:
-    def test_build_parser(self):
+    def test_build_parser_basic(self):
         parser = build_parser()
-        args = parser.parse_args(["pipeline.yml", "--init", "--chain-code", "AAP-123"])
+        args = parser.parse_args(["pipeline.yml"])
         assert args.pipeline == "pipeline.yml"
-        assert args.init is True
-        assert args.chain_code == "AAP-123"
+        assert args.vars is None
+        assert args.status is False
+
+    def test_vars_arg(self):
+        parser = build_parser()
+        args = parser.parse_args([
+            "pipeline.yml",
+            "--vars", '{"jira_key": "AAP-123"}',
+        ])
+        assert args.vars == '{"jira_key": "AAP-123"}'
 
     def test_result_arg(self):
         parser = build_parser()
         args = parser.parse_args([
-            "pipeline.yml", "--chain-code", "AAP-123",
+            "pipeline.yml",
             "--result", '{"status": "success"}',
         ])
         assert args.result == '{"status": "success"}'
@@ -27,12 +35,12 @@ class TestCLI:
     def test_result_file_arg(self):
         parser = build_parser()
         args = parser.parse_args([
-            "pipeline.yml", "--chain-code", "AAP-123",
+            "pipeline.yml",
             "--result-file", "/tmp/result.json",
         ])
         assert args.result_file == "/tmp/result.json"
 
     def test_status_arg(self):
         parser = build_parser()
-        args = parser.parse_args(["pipeline.yml", "--chain-code", "AAP-123", "--status"])
+        args = parser.parse_args(["pipeline.yml", "--status"])
         assert args.status is True

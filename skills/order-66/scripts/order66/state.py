@@ -17,7 +17,6 @@ class Position:
 class PipelineState:
     """Serializable state persisted to disk."""
 
-    chain_code: str
     pipeline_hash: str
     position: dict = field(default_factory=lambda: asdict(Position()))
     variables: dict = field(default_factory=dict)

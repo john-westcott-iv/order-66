@@ -17,8 +17,8 @@ class TestParallel:
                 {"name": "After", "message": {"text": "parallel done"}},
             ],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        instruction = engine.initialize()
+        engine = PipelineEngine(path)
+        instruction = engine.execute()
         assert instruction["action"] == "parallel"
         assert len(instruction["branches"]) == 2
         assert instruction["branches"][0]["skill"] == "skill-a"

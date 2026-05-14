@@ -11,17 +11,18 @@ import yaml
 from order66.modules import MODULE_KEYS, MODULE_REGISTRY
 from order66.resolver import JinjaResolver
 from order66.state import PipelineState
-from order66.utils import STATE_DIR, canonicalize_chain_code
+from order66.utils import STATE_DIR, compute_state_hash
 
 
 class PipelineEngine:
     """Loads a pipeline definition, manages state, and emits instructions."""
 
-    def __init__(self, pipeline_path: str, chain_code: str):
+    def __init__(self, pipeline_path: str, run_vars: dict | None = None):
         self.pipeline_path = pipeline_path
-        self.chain_code = canonicalize_chain_code(chain_code)
+        self.run_vars = run_vars or {}
         self.pipeline = self._load_pipeline(pipeline_path)
-        self.state_file = STATE_DIR / f"{self.chain_code}.state.json"
+        state_hash = compute_state_hash(pipeline_path, self.run_vars)
+        self.state_file = STATE_DIR / f"{state_hash}.state.json"
 
     def _load_pipeline(self, path: str) -> dict:
         pipeline_path = Path(path)
@@ -40,8 +41,8 @@ class PipelineEngine:
     def _load_state(self) -> PipelineState:
         if not self.state_file.exists():
             raise FileNotFoundError(
-                f"No state file for chain-code '{self.chain_code}'. "
-                f"Use --init to start a new pipeline run."
+                f"No state file found at {self.state_file}. "
+                "Run without --status to start a new pipeline."
             )
         with open(self.state_file) as f:
             data = json.load(f)
@@ -88,31 +89,91 @@ class PipelineEngine:
             params = {}
         return module.execute_internal(step, params, resolver)
 
-    def initialize(self) -> dict:
-        """Create a new pipeline run and return the first instruction."""
-        if self.state_file.exists():
-            existing = self._load_state()
-            if existing.status == "running":
-                return {
-                    "action": "error",
-                    "message": (
-                        f"Pipeline run already in progress for chain-code '{self.chain_code}'. "
-                        f"Use --status to check, or delete {self.state_file} to reset."
-                    ),
-                    "step_name": None,
-                }
-
+    def _initialize(self) -> PipelineState:
+        """Create a fresh pipeline state."""
         now = datetime.now(UTC).isoformat()
         pipeline_vars = self._get_pipeline_vars()
         state = PipelineState(
-            chain_code=self.chain_code,
             pipeline_hash=self._pipeline_hash(),
-            variables={"chain_code": self.chain_code, **pipeline_vars},
+            variables={**pipeline_vars, **self.run_vars},
             status="running",
             created_at=now,
             updated_at=now,
         )
         self._save_state(state)
+        return state
+
+    def execute(self, result: dict | None = None) -> dict:
+        """Smart entry point — auto-detects init vs resume vs fresh start.
+
+        State file logic:
+        - Missing: init silently
+        - Complete: message that we're starting fresh, then init
+        - Error: prompt user to resume from failed step or start over
+        - Incomplete: prompt user to resume or start over
+        - User responds with {"decision": "resume"} or {"decision": "restart"}
+        """
+        if not self.state_file.exists():
+            state = self._initialize()
+            return self._next_instruction(state)
+
+        existing = self._load_state()
+
+        if result and result.get("decision") == "restart":
+            self.state_file.unlink()
+            state = self._initialize()
+            return self._next_instruction(state)
+        if result and result.get("decision") == "resume":
+            existing.status = "running"
+            self._save_state(existing)
+            return self._next_instruction(existing)
+
+        if result and "decision" not in result:
+            return self.advance(result)
+
+        if existing.status == "complete":
+            self.state_file.unlink()
+            state = self._initialize()
+            instruction = self._next_instruction(state)
+            instruction["_notice"] = "Previous run with these inputs completed. Starting fresh."
+            return instruction
+
+        if existing.status == "error":
+            pos = existing.get_position()
+            steps = self._get_steps()
+            failed_step = "unknown"
+            if pos.step_index < len(steps):
+                failed_step = steps[pos.step_index].get("name", f"step {pos.step_index}")
+            return {
+                "action": "prompt_user",
+                "target": "user",
+                "message": (
+                    f"Previous run errored at step: '{failed_step}'. "
+                    "Resume from failed step or start over?"
+                ),
+                "step_name": "_confirm_error_recovery",
+                "_expect_decision": True,
+            }
+
+        if existing.status in ("running", "paused", "awaiting_restart"):
+            if result is None:
+                pos = existing.get_position()
+                steps = self._get_steps()
+                current_step = "unknown"
+                if pos.step_index < len(steps):
+                    current_step = steps[pos.step_index].get("name", f"step {pos.step_index}")
+                return {
+                    "action": "prompt_user",
+                    "target": "user",
+                    "message": (
+                        f"Previous run in progress (status: {existing.status}, "
+                        f"current step: '{current_step}'). Resume or start over?"
+                    ),
+                    "step_name": "_confirm_resume",
+                    "_expect_decision": True,
+                }
+
+        state = self._initialize()
         return self._next_instruction(state)
 
     def _get_current_step(self, state: PipelineState) -> dict | None:
@@ -455,7 +516,6 @@ class PipelineEngine:
             "action": "complete",
             "status": "success",
             "summary": {
-                "chain_code": state.chain_code,
                 "steps_executed": len(state.history),
             },
         }
@@ -476,7 +536,6 @@ class PipelineEngine:
             current_step_name = steps[pos.step_index].get("name", f"step_{pos.step_index}")
 
         return {
-            "chain_code": state.chain_code,
             "status": state.status,
             "current_step": current_step_name,
             "step_index": pos.step_index,

@@ -17,10 +17,10 @@ class TestRetryUntil:
             "vars": {},
             "steps": [_retry_step(), {"name": "after", "message": {"text": "passed"}}],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        instruction = engine.initialize()
+        engine = PipelineEngine(path)
+        instruction = engine.execute()
         assert instruction["skill"] == "flaky"
-        instruction = engine.advance({"status": "success", "result": {"success": False}})
+        instruction = engine.execute({"status": "success", "result": {"success": False}})
         assert instruction["action"] == "skill"
         assert instruction["skill"] == "flaky"
 
@@ -29,10 +29,10 @@ class TestRetryUntil:
             "vars": {},
             "steps": [_retry_step(), {"name": "after", "message": {"text": "passed"}}],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        engine.initialize()
-        engine.advance({"status": "success", "result": {"success": False}})
-        instruction = engine.advance({"status": "success", "result": {"success": True}})
+        engine = PipelineEngine(path)
+        engine.execute()
+        engine.execute({"status": "success", "result": {"success": False}})
+        instruction = engine.execute({"status": "success", "result": {"success": True}})
         assert instruction["action"] == "message"
         assert instruction["text"] == "passed"
 
@@ -41,10 +41,10 @@ class TestRetryUntil:
             "vars": {},
             "steps": [_retry_step(), {"name": "after", "message": {"text": "passed"}}],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        engine.initialize()
-        engine.advance({"status": "success", "result": {"success": False}})
-        engine.advance({"status": "success", "result": {"success": False}})
-        engine.advance({"status": "success", "result": {"success": False}})
+        engine = PipelineEngine(path)
+        engine.execute()
+        engine.execute({"status": "success", "result": {"success": False}})
+        engine.execute({"status": "success", "result": {"success": False}})
+        engine.execute({"status": "success", "result": {"success": False}})
         state = engine._load_state()
         assert state.status == "paused"

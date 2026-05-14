@@ -3,7 +3,7 @@
 from order66.engine import PipelineEngine
 from order66.resolver import JinjaResolver
 from order66.state import PipelineState, Position
-from order66.utils import STATE_DIR, canonicalize_chain_code
+from order66.utils import STATE_DIR, compute_state_hash
 
 __all__ = [
     "PipelineEngine",
@@ -11,5 +11,5 @@ __all__ = [
     "PipelineState",
     "Position",
     "STATE_DIR",
-    "canonicalize_chain_code",
+    "compute_state_hash",
 ]

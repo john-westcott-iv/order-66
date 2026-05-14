@@ -1,7 +1,7 @@
 ---
 name: order-66
 description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-inspired YAML pipeline definitions and issues step-by-step JSON instructions to the orchestrator. All control flow (retries, conditionals, block/rescue/always, goto, loops, parallel) is deterministic Python — the orchestrator just executes what it's told."
-argument-hint: "pipeline: <path> chain-code: <identifier>"
+argument-hint: "pipeline: <path> [vars: {JSON}]"
 model: claude-opus-4-6
 allowed-tools:
   - "Bash(python3*)"
@@ -20,21 +20,17 @@ Data-driven pipeline engine. Executes Ansible-inspired YAML workflow definitions
 
 Parse the skill argument for:
 - `pipeline:` — path to the pipeline YAML file
-- `chain-code:` — unique identifier for this run
+- `vars:` — (optional) JSON object of run variables, injected into the pipeline context
 
 ## Execution
 
-### Step 1: Start or Resume
+### Step 1: Call parse_orders.py
 
-Check if a state file exists for the chain-code:
+Every call is the same — the engine auto-detects whether to start a new run or resume an existing one:
 
 ```bash
-python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --chain-code <chain-code> --status
+python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>'
 ```
-
-- If no state file exists (error): initialize a new run with `--init`
-- If state file exists and status is `running`, `paused`, or `awaiting_restart`: resume without `--init`
-- If state file exists and status is `complete` or `error`: initialize a new run with `--init`
 
 Read the JSON instruction from stdout.
 
@@ -54,7 +50,7 @@ Repeat until the action is `complete`, `error`, or `allow_restart`:
 4. **Write result** to `/tmp/order66-result.json`
 5. **Call parse_orders.py** with the result:
    ```bash
-   python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --chain-code <chain-code> --result-file /tmp/order66-result.json
+   python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' --result-file /tmp/order66-result.json
    ```
 6. **Read next instruction** and repeat
 
@@ -62,7 +58,7 @@ Repeat until the action is `complete`, `error`, or `allow_restart`:
 
 - `complete` → report summary, done
 - `error` → report error
-- `allow_restart` → display message, exit (caller re-invokes with `resume` to continue)
+- `allow_restart` → display message, exit (same invocation will resume next time)
 - `pause` → retries exhausted, wait for user guidance, then call without `--result` to resume
 
 ## Pipeline YAML Format
@@ -114,10 +110,6 @@ steps:
 - **`loop`** — iterate with `item`, `loop.index`, `loop.first`, `loop.last`
 - **`retries`** / **`until`** — retry with counter
 
-## Chain Code
-
-Unique run identifier. Can be a JIRA key, URL, or any string. Canonicalized internally. Same chain-code = same state file = resume support.
-
 ## State
 
-Stored at `~/.config/order-66/<chain-code>.state.json`. Internal to the engine — callers never see it.
+Stored at `~/.config/order-66/<hash>.state.json`. The hash is computed from the pipeline path and run vars — same inputs always map to the same state file. This enables automatic resume without explicit identifiers.

@@ -64,8 +64,8 @@ class TestEvaluateResponseSchema:
                 "register": "eval_r",
             }],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        instruction = engine.initialize()
+        engine = PipelineEngine(path)
+        instruction = engine.execute()
         assert instruction["action"] == "evaluate"
         assert "Respond with JSON" in instruction["prompt"]
         assert "satisfied" in instruction["prompt"]
@@ -82,8 +82,8 @@ class TestPromptUserResponseSchema:
                 "register": "ask_r",
             }],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        instruction = engine.initialize()
+        engine = PipelineEngine(path)
+        instruction = engine.execute()
         assert instruction["action"] == "prompt_user"
         assert "Respond with JSON" in instruction["message"]
         assert "confirmed" in instruction["message"]

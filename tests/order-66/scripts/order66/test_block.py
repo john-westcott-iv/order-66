@@ -19,27 +19,27 @@ class TestBlockRescueAlways:
 
     def test_block_success_path(self, pipeline_factory, state_dir):
         path = self._block_pipeline(pipeline_factory)
-        engine = PipelineEngine(path, "TEST-1")
-        instruction = engine.initialize()
+        engine = PipelineEngine(path)
+        instruction = engine.execute()
         assert instruction["skill"] == "block-skill"
-        instruction = engine.advance({"status": "success", "result": {"ok": True}})
+        instruction = engine.execute({"status": "success", "result": {"ok": True}})
         assert instruction["action"] == "message"
         assert instruction["text"] == "done"
 
     def test_block_failure_to_rescue(self, pipeline_factory, state_dir):
         path = self._block_pipeline(pipeline_factory)
-        engine = PipelineEngine(path, "TEST-1")
-        engine.initialize()
-        instruction = engine.advance({"status": "failure", "error": "crash"})
+        engine = PipelineEngine(path)
+        engine.execute()
+        instruction = engine.execute({"status": "failure", "error": "crash"})
         assert instruction["action"] == "skill"
         assert instruction["skill"] == "rescue-skill"
 
     def test_block_rescue_then_always(self, pipeline_factory, state_dir):
         path = self._block_pipeline(pipeline_factory)
-        engine = PipelineEngine(path, "TEST-1")
-        engine.initialize()
-        engine.advance({"status": "failure", "error": "crash"})
-        instruction = engine.advance({"status": "success", "result": {"recovered": True}})
+        engine = PipelineEngine(path)
+        engine.execute()
+        engine.execute({"status": "failure", "error": "crash"})
+        instruction = engine.execute({"status": "success", "result": {"recovered": True}})
         assert instruction["action"] == "message"
         assert instruction["text"] == "done"
         state = engine._load_state()

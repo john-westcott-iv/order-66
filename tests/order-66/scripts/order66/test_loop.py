@@ -13,8 +13,8 @@ class TestLoop:
                 {"name": "After", "message": {"text": "cloned all"}},
             ],
         })
-        engine = PipelineEngine(path, "TEST-1")
-        instruction = engine.initialize()
+        engine = PipelineEngine(path)
+        instruction = engine.execute()
         assert instruction["action"] == "message"
         assert instruction["text"] == "cloned all"
         state = engine._load_state()

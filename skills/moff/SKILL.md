@@ -20,7 +20,7 @@ Parse the user's input to determine the mode, then invoke Order 66 with the appr
 If the argument is `create` or empty:
 
 ```
-Skill(order-66, "pipeline: .claude/skills/moff/assets/create-pipeline.yml chain-code: moff-create")
+Skill(order-66, "pipeline: .claude/skills/moff/assets/create-pipeline.yml")
 ```
 
 ### Validate Mode
@@ -28,5 +28,5 @@ Skill(order-66, "pipeline: .claude/skills/moff/assets/create-pipeline.yml chain-
 If the argument is `validate` (optionally followed by a path):
 
 ```
-Skill(order-66, "pipeline: .claude/skills/moff/assets/validate-pipeline.yml chain-code: moff-validate")
+Skill(order-66, "pipeline: .claude/skills/moff/assets/validate-pipeline.yml")
 ```
