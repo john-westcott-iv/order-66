@@ -47,10 +47,10 @@ Repeat until the action is `complete`, `error`, or `allow_restart`:
    - `message` + `user` → display text (no response needed)
    - `parallel` → execute all branches concurrently, collect results as a list
 3. **Build result JSON**: `{"status": "success", "result": <output>}` or `{"status": "failure", "error": "..."}`
-4. **Write result** to `/tmp/order66-result.json`
+4. **Write result** to a unique temp file (e.g. `/tmp/order66-result-<hash>.json` using a random or step-based suffix to avoid collisions with concurrent runs)
 5. **Call parse_orders.py** with the result:
    ```bash
-   python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' --result-file /tmp/order66-result.json
+   python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' --result-file /tmp/order66-result-<hash>.json
    ```
 6. **Read next instruction** and repeat
 
