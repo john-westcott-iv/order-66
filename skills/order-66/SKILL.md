@@ -1,7 +1,7 @@
 ---
 name: order-66
 description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-inspired YAML pipeline definitions and issues step-by-step JSON instructions to the orchestrator. All control flow (retries, conditionals, block/rescue/always, goto, loops, parallel) is deterministic Python — the orchestrator just executes what it's told."
-argument-hint: "pipeline: <path> chain-code: <identifier> [resume]"
+argument-hint: "pipeline: <path> chain-code: <identifier>"
 model: claude-opus-4-6
 allowed-tools:
   - "Bash(python3*)"
@@ -21,23 +21,20 @@ Data-driven pipeline engine. Executes Ansible-inspired YAML workflow definitions
 Parse the skill argument for:
 - `pipeline:` — path to the pipeline YAML file
 - `chain-code:` — unique identifier for this run
-- `resume` — if present, resume an existing run instead of initializing
 
 ## Execution
 
-### Step 1: Initialize or Resume
+### Step 1: Start or Resume
 
-**New run** (no `resume` keyword):
-
-```bash
-python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --init --chain-code <chain-code>
-```
-
-**Resume** (has `resume` keyword or state already exists):
+Check if a state file exists for the chain-code:
 
 ```bash
-python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --chain-code <chain-code>
+python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --chain-code <chain-code> --status
 ```
+
+- If no state file exists (error): initialize a new run with `--init`
+- If state file exists and status is `running`, `paused`, or `awaiting_restart`: resume without `--init`
+- If state file exists and status is `complete` or `error`: initialize a new run with `--init`
 
 Read the JSON instruction from stdout.
 
