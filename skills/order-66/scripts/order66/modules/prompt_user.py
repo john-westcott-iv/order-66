@@ -12,8 +12,17 @@ class PromptUserModule(BaseModule):
         message = resolver.resolve(params.get("message", ""))
         response_schema = params.get("response")
 
-        instr = f"Ask the user the following and wait for their response:\n\n{message}"
+        instr = (
+            "STOP — this is a user prompt. You MUST present the following to the user "
+            "and wait for their actual response. Do NOT answer on the user's behalf. "
+            "Do NOT guess what the user would say. Do NOT proceed until you have the "
+            "user's real answer.\n\n"
+            f"{message}"
+        )
         if response_schema:
             instr += self._build_response_appendix(response_schema)
-        instr += f"\n\n{RESULT_FORMAT}"
+        instr += (
+            "\n\nThe result MUST contain the user's actual answer, not your interpretation. "
+            + RESULT_FORMAT
+        )
         return instr

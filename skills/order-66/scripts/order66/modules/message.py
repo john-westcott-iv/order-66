@@ -10,4 +10,7 @@ class MessageModule(BaseModule):
 
     def agent_instructions(self, step, params, resolver, resolved_vars):
         text = resolver.resolve(params.get("text", ""))
-        return f"Display this message to the user (no response needed):\n\n{text}\n\n{RESULT_FORMAT}"
+        return (
+            "Display this exact message to the user verbatim (no response needed, "
+            f"do not paraphrase):\n\n{text}\n\n{RESULT_FORMAT}"
+        )

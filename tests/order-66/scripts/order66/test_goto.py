@@ -32,7 +32,7 @@ class TestGoto:
         engine = PipelineEngine(path)
         engine.execute()
         output = engine.execute({"status": "success", "result": {"value": 5}})
-        assert "Display this message" in output["instruction"]
+        assert "Display this exact message" in output["instruction"]
 
     def test_goto_invalid_target(self, pipeline_factory, state_dir):
         path = pipeline_factory({

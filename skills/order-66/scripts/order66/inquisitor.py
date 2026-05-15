@@ -1,11 +1,11 @@
-"""Padawan — YAML pipeline linter and validator for Order 66.
+"""Inquisitor — YAML pipeline linter and validator for Order 66.
 
 Validates pipeline YAML files for structural correctness, module params,
 variable references, goto targets, and common mistakes.
 
 Usage:
-    python3 -m order66.padawan <pipeline.yml>
-    python3 -m order66.padawan <pipeline.yml> --strict
+    python3 -m order66.inquisitor <pipeline.yml>
+    python3 -m order66.inquisitor <pipeline.yml> --strict
 """
 
 import argparse
@@ -68,6 +68,9 @@ def validate_pipeline(pipeline_path: str, strict: bool = False) -> list[dict]:
                 "message": f"goto target '{goto_info['target']}' not found in step names",
                 "step": goto_info["step"],
             })
+
+    _check_goto_cycles(steps, findings)
+    _check_stale_until(steps, findings)
 
     return findings
 
@@ -217,6 +220,60 @@ def _detect_module(step):
     return None
 
 
+def _check_goto_cycles(steps, findings):
+    """Detect backward gotos (jumps to same or earlier step index)."""
+    name_to_index = {}
+    for i, step in enumerate(steps):
+        name = step.get("name")
+        if name:
+            name_to_index[name] = i
+
+    for i, step in enumerate(steps):
+        if "goto" not in step:
+            continue
+        target = step["goto"]
+        target_index = name_to_index.get(target)
+        if target_index is None:
+            continue
+        if target_index <= i:
+            src = step.get("name", f"step[{i}]")
+            guarded = bool(step.get("when"))
+            if guarded:
+                findings.append({
+                    "level": "info",
+                    "message": f"goto cycle detected (guarded by 'when'): '{src}' → '{target}'",
+                })
+            else:
+                findings.append({
+                    "level": "warning",
+                    "message": f"goto cycle detected (unguarded — may loop forever): '{src}' → '{target}'",
+                })
+
+
+def _check_stale_until(steps, findings):
+    """Warn when an 'until' condition references a variable not registered by the step itself."""
+    import re
+    for step in steps:
+        until_expr = step.get("until")
+        if not until_expr:
+            continue
+        register_var = step.get("register")
+        refs = re.findall(r"\{\{\s*(\w+)", until_expr)
+        for ref in refs:
+            if ref in ("true", "false", "none", "not"):
+                continue
+            if register_var and ref == register_var:
+                continue
+            findings.append({
+                "level": "warning",
+                "message": (
+                    f"{step.get('name', 'unnamed')}: 'until' references '{{ {ref} }}' "
+                    f"which is not registered by this step — condition may never change on retry"
+                ),
+                "step": step.get("name"),
+            })
+
+
 def _check_var_references(template, registered_vars, findings, step_name):
     """Check if Jinja2 variable references in a template are likely defined."""
     import re
@@ -230,12 +287,36 @@ def _check_var_references(template, registered_vars, findings, step_name):
             })
 
 
+def get_schema() -> dict:
+    """Return the Order 66 pipeline schema as structured data."""
+    modules = {}
+    for name, module in MODULE_REGISTRY.items():
+        modules[name] = {
+            "required": list(module.required_params),
+            "default_target": module.default_target,
+        }
+    return {
+        "modules": modules,
+        "containers": ["block", "parallel"],
+        "modifiers": ["when", "loop", "register", "retries", "until", "goto", "target", "vars"],
+        "targets": sorted({"orders", "orchestrator", "sub_agent", "user"}),
+    }
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Padawan — Order 66 pipeline YAML linter")
-    parser.add_argument("pipeline", help="Path to the pipeline YAML file")
+    parser = argparse.ArgumentParser(description="Inquisitor — Order 66 pipeline YAML linter")
+    parser.add_argument("pipeline", nargs="?", help="Path to the pipeline YAML file")
     parser.add_argument("--strict", action="store_true", help="Enable strict mode (check variable references)")
     parser.add_argument("--json", action="store_true", dest="json_output", help="Output findings as JSON")
+    parser.add_argument("--schema", action="store_true", help="Dump module schema as JSON and exit")
     args = parser.parse_args()
+
+    if args.schema:
+        print(json.dumps(get_schema(), indent=2))
+        return
+
+    if not args.pipeline:
+        parser.error("pipeline is required (unless using --schema)")
 
     findings = validate_pipeline(args.pipeline, strict=args.strict)
 

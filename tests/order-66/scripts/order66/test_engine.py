@@ -97,7 +97,7 @@ class TestAutoDetect:
         engine.execute()
         engine.execute({"decision": "resume"})
         output = engine.execute({"status": "success", "result": {}})
-        assert "Display this message" in output["instruction"]
+        assert "Display this exact message" in output["instruction"]
 
     def test_incomplete_restart(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [
@@ -137,7 +137,7 @@ class TestLinearExecution:
         engine = PipelineEngine(path)
         engine.execute()
         output = engine.execute({"status": "success", "result": {"data": 1}})
-        assert "Display this message" in output["instruction"]
+        assert "Display this exact message" in output["instruction"]
         assert "True" in output["instruction"]
 
     def test_complete_pipeline(self, pipeline_factory, state_dir):
@@ -196,7 +196,7 @@ class TestWhenConditionals:
         engine.execute()
         engine.execute({"status": "success", "result": {"enabled": True}})
         output = engine.execute({"status": "success", "result": {}})
-        assert "Display this message" in output["instruction"]
+        assert "Display this exact message" in output["instruction"]
         assert "end" in output["instruction"]
 
 

@@ -23,7 +23,7 @@ class TestBlockRescueAlways:
         output = engine.execute()
         assert "block-skill" in output["instruction"]
         output = engine.execute({"status": "success", "result": {"ok": True}})
-        assert "Display this message" in output["instruction"]
+        assert "Display this exact message" in output["instruction"]
         assert "done" in output["instruction"]
 
     def test_block_failure_to_rescue(self, pipeline_factory, state_dir):
@@ -39,7 +39,7 @@ class TestBlockRescueAlways:
         engine.execute()
         engine.execute({"status": "failure", "error": "crash"})
         output = engine.execute({"status": "success", "result": {"recovered": True}})
-        assert "Display this message" in output["instruction"]
+        assert "Display this exact message" in output["instruction"]
         assert "done" in output["instruction"]
         state = engine._load_state()
         assert "ar" in state.variables

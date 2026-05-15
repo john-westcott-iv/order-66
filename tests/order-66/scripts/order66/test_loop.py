@@ -15,7 +15,7 @@ class TestLoop:
         })
         engine = PipelineEngine(path)
         output = engine.execute()
-        assert "Display this message" in output["instruction"]
+        assert "Display this exact message" in output["instruction"]
         assert "cloned all" in output["instruction"]
         state = engine._load_state()
         assert "clone_r" in state.variables

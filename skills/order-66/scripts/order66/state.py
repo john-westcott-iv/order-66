@@ -23,6 +23,7 @@ class PipelineState:
     block_stack: list = field(default_factory=list)
     retry_counters: dict = field(default_factory=dict)
     history: list = field(default_factory=list)
+    iterations: int = 0
     status: str = "running"
     created_at: str = ""
     updated_at: str = ""

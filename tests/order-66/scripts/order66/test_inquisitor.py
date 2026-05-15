@@ -1,7 +1,7 @@
-"""Tests for order66.padawan — pipeline YAML linter."""
+"""Tests for order66.inquisitor — pipeline YAML linter."""
 
 import yaml
-from order66.padawan import validate_pipeline
+from order66.inquisitor import get_schema, validate_pipeline
 
 
 def _write_yaml(tmp_path, data):
@@ -11,7 +11,7 @@ def _write_yaml(tmp_path, data):
     return str(path)
 
 
-class TestPadawanBasics:
+class TestInquisitorBasics:
     def test_valid_pipeline(self, tmp_path):
         path = _write_yaml(tmp_path, {
             "vars": {"x": 1},
@@ -195,3 +195,87 @@ class TestStrictMode:
         findings = validate_pipeline(path, strict=True)
         infos = [f for f in findings if f["level"] == "info"]
         assert len(infos) == 0
+
+
+class TestSchema:
+    def test_schema_has_all_modules(self):
+        schema = get_schema()
+        assert "bash" in schema["modules"]
+        assert "skill" in schema["modules"]
+        assert "evaluate" in schema["modules"]
+        assert "prompt_user" in schema["modules"]
+        assert "message" in schema["modules"]
+        assert "allow_restart" in schema["modules"]
+
+    def test_schema_module_fields(self):
+        schema = get_schema()
+        bash = schema["modules"]["bash"]
+        assert bash["required"] == ["command"]
+        assert bash["default_target"] == "orders"
+
+    def test_schema_has_containers_and_modifiers(self):
+        schema = get_schema()
+        assert "block" in schema["containers"]
+        assert "parallel" in schema["containers"]
+        assert "when" in schema["modifiers"]
+        assert "register" in schema["modifiers"]
+        assert set(schema["targets"]) == {"orders", "orchestrator", "sub_agent", "user"}
+
+
+class TestGotoCycleDetection:
+    def test_unguarded_goto_cycle_warns(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "vars": {},
+            "steps": [
+                {"name": "A", "skill": {"name": "t"}, "register": "r"},
+                {"name": "Loop", "goto": "A"},
+            ],
+        })
+        findings = validate_pipeline(path)
+        warnings = [f for f in findings if f["level"] == "warning"]
+        assert any("goto cycle" in w["message"] and "unguarded" in w["message"] for w in warnings)
+
+    def test_guarded_goto_cycle_info(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "vars": {},
+            "steps": [
+                {"name": "A", "skill": {"name": "t"}, "register": "r"},
+                {"name": "Loop", "when": "{{ r.retry }}", "goto": "A"},
+                {"name": "After", "message": {"text": "done"}},
+            ],
+        })
+        findings = validate_pipeline(path)
+        infos = [f for f in findings if f["level"] == "info"]
+        assert any("goto cycle" in i["message"] and "guarded" in i["message"] for i in infos)
+
+
+class TestStaleUntilDetection:
+    def test_stale_until_warns(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "vars": {},
+            "steps": [{
+                "name": "Fix",
+                "skill": {"name": "fixer"},
+                "register": "fixed",
+                "retries": 3,
+                "until": "{{ other_var.ok }}",
+            }],
+        })
+        findings = validate_pipeline(path)
+        warnings = [f for f in findings if f["level"] == "warning"]
+        assert any("may never change" in w["message"] for w in warnings)
+
+    def test_self_registered_until_no_warn(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "vars": {},
+            "steps": [{
+                "name": "Retry",
+                "skill": {"name": "checker"},
+                "register": "r",
+                "retries": 3,
+                "until": "{{ r.success }}",
+            }],
+        })
+        findings = validate_pipeline(path)
+        warnings = [f for f in findings if f["level"] == "warning"]
+        assert not any("may never change" in w["message"] for w in warnings)

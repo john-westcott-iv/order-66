@@ -82,14 +82,15 @@ class TestAgentInstructions:
         module = PromptUserModule()
         resolver = JinjaResolver({})
         instr = module.agent_instructions({}, {"message": "Confirm?"}, resolver, {})
-        assert "Ask the user" in instr
+        assert "STOP" in instr
         assert "Confirm?" in instr
+        assert "Do NOT answer on the user's behalf" in instr
 
     def test_message(self):
         module = MessageModule()
         resolver = JinjaResolver({})
         instr = module.agent_instructions({}, {"text": "Hello world"}, resolver, {})
-        assert "Display this message" in instr
+        assert "Display this exact message" in instr
         assert "Hello world" in instr
 
 

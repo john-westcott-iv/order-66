@@ -33,7 +33,7 @@ class TestRetryUntil:
         engine.execute()
         engine.execute({"status": "success", "result": {"success": False}})
         output = engine.execute({"status": "success", "result": {"success": True}})
-        assert "Display this message" in output["instruction"]
+        assert "Display this exact message" in output["instruction"]
         assert "passed" in output["instruction"]
 
     def test_retries_exhausted_pauses(self, pipeline_factory, state_dir):

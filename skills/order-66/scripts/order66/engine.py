@@ -13,6 +13,8 @@ from order66.resolver import JinjaResolver
 from order66.state import PipelineState
 from order66.utils import STATE_DIR, compute_state_hash
 
+MAX_ITERATIONS = 200
+
 
 class PipelineEngine:
     """Loads a pipeline definition, manages state, and emits instructions."""
@@ -405,6 +407,17 @@ class PipelineEngine:
 
     def _next_instruction(self, state: PipelineState) -> dict:
         """Determine and return the next instruction to emit."""
+        max_iter = self.pipeline.get("pipeline", {}).get("max_iterations", MAX_ITERATIONS)
+        state.iterations += 1
+        if state.iterations > max_iter:
+            state.status = "error"
+            self._save_state(state)
+            return self._emit_error(
+                f"Safety limit reached: {max_iter} iterations. "
+                "Pipeline may have an infinite loop. "
+                "Set pipeline.max_iterations to increase the limit."
+            )
+
         if state.block_stack:
             return self._next_block_instruction(state)
 
