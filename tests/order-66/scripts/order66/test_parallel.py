@@ -18,8 +18,8 @@ class TestParallel:
             ],
         })
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["action"] == "parallel"
-        assert len(instruction["branches"]) == 2
-        assert instruction["branches"][0]["skill"] == "skill-a"
-        assert instruction["branches"][1]["skill"] == "skill-b"
+        output = engine.execute()
+        assert output["type"] == "instruction"
+        assert "concurrently" in output["instruction"]
+        assert "skill-a" in output["instruction"]
+        assert "skill-b" in output["instruction"]

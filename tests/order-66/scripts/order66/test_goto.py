@@ -14,11 +14,11 @@ class TestGoto:
             ],
         })
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["skill"] == "counter"
-        instruction = engine.execute({"status": "success", "result": {"value": 1}})
-        assert instruction["action"] == "skill"
-        assert instruction["skill"] == "counter"
+        output = engine.execute()
+        assert "counter" in output["instruction"]
+        output = engine.execute({"status": "success", "result": {"value": 1}})
+        assert output["type"] == "instruction"
+        assert "counter" in output["instruction"]
 
     def test_goto_skipped_when_false(self, pipeline_factory, state_dir):
         path = pipeline_factory({
@@ -31,8 +31,8 @@ class TestGoto:
         })
         engine = PipelineEngine(path)
         engine.execute()
-        instruction = engine.execute({"status": "success", "result": {"value": 5}})
-        assert instruction["action"] == "message"
+        output = engine.execute({"status": "success", "result": {"value": 5}})
+        assert "Display this message" in output["instruction"]
 
     def test_goto_invalid_target(self, pipeline_factory, state_dir):
         path = pipeline_factory({
@@ -41,5 +41,5 @@ class TestGoto:
         })
         engine = PipelineEngine(path)
         result = engine.execute()
-        assert result["action"] == "error"
-        assert "not found" in result["message"]
+        assert result["type"] == "error"
+        assert "not found" in result["instruction"]

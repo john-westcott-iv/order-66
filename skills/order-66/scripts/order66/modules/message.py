@@ -1,6 +1,6 @@
 """Message module — display info to the user, no response needed."""
 
-from order66.modules.base import BaseModule
+from order66.modules.base import RESULT_FORMAT, BaseModule
 
 
 class MessageModule(BaseModule):
@@ -8,5 +8,6 @@ class MessageModule(BaseModule):
     default_target = "user"
     required_params = ("text",)
 
-    def build_instruction(self, step, params, resolver, resolved_vars):
-        return {"text": resolver.resolve(params.get("text", ""))}
+    def agent_instructions(self, step, params, resolver, resolved_vars):
+        text = resolver.resolve(params.get("text", ""))
+        return f"Display this message to the user (no response needed):\n\n{text}\n\n{RESULT_FORMAT}"

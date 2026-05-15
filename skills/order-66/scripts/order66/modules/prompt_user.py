@@ -1,6 +1,6 @@
 """Prompt user module — ask the user for input and wait for response."""
 
-from order66.modules.base import BaseModule
+from order66.modules.base import RESULT_FORMAT, BaseModule
 
 
 class PromptUserModule(BaseModule):
@@ -8,9 +8,12 @@ class PromptUserModule(BaseModule):
     default_target = "user"
     required_params = ("message",)
 
-    def build_instruction(self, step, params, resolver, resolved_vars):
+    def agent_instructions(self, step, params, resolver, resolved_vars):
         message = resolver.resolve(params.get("message", ""))
         response_schema = params.get("response")
+
+        instr = f"Ask the user the following and wait for their response:\n\n{message}"
         if response_schema:
-            message += self._build_response_appendix(response_schema)
-        return {"message": message}
+            instr += self._build_response_appendix(response_schema)
+        instr += f"\n\n{RESULT_FORMAT}"
+        return instr

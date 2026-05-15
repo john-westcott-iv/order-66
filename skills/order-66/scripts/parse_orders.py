@@ -115,11 +115,11 @@ def main():
 
     try:
         output = engine.execute(result)
-        print(json.dumps(output, indent=2))
-        if output.get("action") in ("error",):
+        print(output.get("instruction", ""))
+        if output.get("type") == "error":
             sys.exit(1)
     except FileNotFoundError as e:
-        print(json.dumps({"action": "error", "message": str(e), "step_name": None}, indent=2))
+        print(f"Pipeline error: {e}", file=sys.stderr)
         sys.exit(1)
 
 

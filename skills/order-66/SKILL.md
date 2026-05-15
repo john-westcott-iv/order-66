@@ -1,11 +1,10 @@
 ---
 name: order-66
-description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-inspired YAML pipeline definitions and issues step-by-step JSON instructions to the orchestrator. All control flow (retries, conditionals, block/rescue/always, goto, loops, parallel) is deterministic Python — the orchestrator just executes what it's told."
+description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-inspired YAML pipeline definitions and issues plain English instructions to the orchestrator. All control flow is deterministic Python — the orchestrator just does what it's told."
 argument-hint: "pipeline: <path> [vars: {JSON}]"
 model: claude-opus-4-6
 allowed-tools:
   - "Bash(python3*)"
-  - "Bash(cat*)"
   - Read
   - Write
   - Agent
@@ -14,49 +13,35 @@ allowed-tools:
 
 # Order 66
 
-Data-driven pipeline engine. Executes Ansible-inspired YAML workflow definitions step-by-step. All control flow is deterministic Python — the orchestrator cannot skip phases because it doesn't know what they are.
+Data-driven pipeline engine. All control flow is deterministic Python — you cannot skip phases because you don't know what they are.
 
 ## Input
 
 Parse the skill argument for:
 - `pipeline:` — path to the pipeline YAML file
-- `vars:` — (optional) JSON object of run variables, injected into the pipeline context
+- `vars:` — (optional) JSON object of run variables
 
 ## Execution
 
 ### Step 1: Call parse_orders.py
 
-Every call is the same — the engine auto-detects whether to start a new run or resume an existing one:
-
 ```bash
 python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>'
 ```
 
-Read the JSON instruction from stdout.
+Read the plain English instruction from stdout.
 
 ### Step 2: Orchestrator Loop
 
-Repeat until the action is `complete`, `error`, or `allow_restart`:
-
-1. **Read the JSON instruction** from parse_orders.py stdout
-2. **Execute it** based on `action` and `target`:
-   - `skill` + `orchestrator` → invoke the skill directly
-   - `skill` + `sub_agent` → spawn an Agent to invoke the skill
-   - `evaluate` + `orchestrator` → read the prompt, reason, respond with JSON
-   - `prompt_user` + `user` → display message, collect response
-   - `message` + `user` → display text (no response needed)
-   - `parallel` → execute all branches concurrently, collect results as a list
-3. **Build result JSON**: `{"status": "success", "result": <output>}` or `{"status": "failure", "error": "..."}`
-4. **Write result** to a unique temp file (e.g. `/tmp/order66-result-<hash>.json` using a random or step-based suffix to avoid collisions with concurrent runs)
-5. **Call parse_orders.py** with the result:
+1. **Read the instruction** from stdout — it tells you exactly what to do
+2. **Do what it says** — invoke a skill, spawn an agent, ask the user, display a message, etc.
+3. **Write your result** to a unique temp file as JSON: `{"status": "success", "result": <output>}`
+4. **Call parse_orders.py again** with the result:
    ```bash
-   python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' --result-file /tmp/order66-result-<hash>.json
+   python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' --result-file <temp-file>
    ```
-6. **Read next instruction** and repeat
+5. **Read the next instruction** and repeat
 
-### Step 3: Handle Terminal Actions
+### Step 3: Terminal Instructions
 
-- `complete` → report summary, done
-- `error` → report error
-- `allow_restart` → display message, exit (same invocation will resume next time)
-- `pause` → retries exhausted, wait for user guidance, then call without `--result` to resume
+When the instruction says the pipeline is complete, errored, or needs to exit for a restart — follow those instructions and stop the loop.

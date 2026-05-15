@@ -66,28 +66,54 @@ class PipelineEngine:
                 return key
         return None
 
-    def _build_instruction(self, step: dict, module_name: str, resolver: JinjaResolver) -> dict:
+    # ------------------------------------------------------------------
+    # Instruction building
+    # ------------------------------------------------------------------
+
+    def _build_instruction(self, step: dict, module_name: str, resolver: JinjaResolver) -> str:
+        """Build a plain English instruction string for the orchestrator agent."""
         module = MODULE_REGISTRY[module_name]
         params = step[module_name]
         if not isinstance(params, dict):
             params = {}
-        target = step.get("target", module.default_target)
         resolved_vars = resolver.resolve(step.get("vars", {}))
+        step_name = step.get("name", "unnamed")
+        agent_instr = module.agent_instructions(step, params, resolver, resolved_vars)
+        return f"[Step: {step_name}] {agent_instr}"
 
-        instruction = {
-            "action": module_name,
-            "target": target,
-            "step_name": step.get("name", "unnamed"),
+    def _build_parallel_instruction(self, branches: list, resolver: JinjaResolver) -> str:
+        """Build instruction for parallel execution."""
+        lines = ["Execute the following instructions concurrently, then return all results as a JSON list:"]
+        for i, branch in enumerate(branches, 1):
+            branch_module = self._detect_module(branch)
+            if branch_module:
+                instr = self._build_instruction(branch, branch_module, resolver)
+                lines.append(f"\n{i}) {instr}")
+        lines.append(
+            '\n\nReturn results as: {"status": "success", "results": [<result1>, <result2>, ...]}'
+        )
+        return "\n".join(lines)
+
+    def _emit(self, instruction: str) -> dict:
+        """Wrap an instruction string in the standard output format."""
+        return {"type": "instruction", "instruction": instruction}
+
+    def _emit_complete(self, state: PipelineState) -> dict:
+        return {
+            "type": "complete",
+            "instruction": f"Pipeline complete. {len(state.history)} steps executed.",
         }
-        instruction.update(module.build_instruction(step, params, resolver, resolved_vars))
-        return instruction
 
-    def _execute_module_internal(self, step: dict, module_name: str, resolver: JinjaResolver) -> dict | None:
-        module = MODULE_REGISTRY[module_name]
-        params = step[module_name]
-        if not isinstance(params, dict):
-            params = {}
-        return module.execute_internal(step, params, resolver)
+    def _emit_error(self, message: str) -> dict:
+        return {"type": "error", "instruction": f"Pipeline error: {message}"}
+
+    def _emit_decision(self, message: str) -> dict:
+        """Emit a prompt that expects {"decision": "resume"} or {"decision": "restart"}."""
+        return {"type": "decision", "instruction": message}
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
 
     def _initialize(self) -> PipelineState:
         """Create a fresh pipeline state."""
@@ -103,16 +129,15 @@ class PipelineEngine:
         self._save_state(state)
         return state
 
-    def execute(self, result: dict | None = None) -> dict:
-        """Smart entry point — auto-detects init vs resume vs fresh start.
+    def _execute_module_internal(self, step: dict, module_name: str, resolver: JinjaResolver) -> dict | None:
+        module = MODULE_REGISTRY[module_name]
+        params = step[module_name]
+        if not isinstance(params, dict):
+            params = {}
+        return module.execute_internal(step, params, resolver)
 
-        State file logic:
-        - Missing: init silently
-        - Complete: message that we're starting fresh, then init
-        - Error: prompt user to resume from failed step or start over
-        - Incomplete: prompt user to resume or start over
-        - User responds with {"decision": "resume"} or {"decision": "restart"}
-        """
+    def execute(self, result: dict | None = None) -> dict:
+        """Smart entry point — auto-detects init vs resume vs fresh start."""
         if not self.state_file.exists():
             state = self._initialize()
             return self._next_instruction(state)
@@ -134,9 +159,9 @@ class PipelineEngine:
         if existing.status == "complete":
             self.state_file.unlink()
             state = self._initialize()
-            instruction = self._next_instruction(state)
-            instruction["_notice"] = "Previous run with these inputs completed. Starting fresh."
-            return instruction
+            output = self._next_instruction(state)
+            output["_notice"] = "Previous run with these inputs completed. Starting fresh."
+            return output
 
         if existing.status == "error":
             pos = existing.get_position()
@@ -144,16 +169,11 @@ class PipelineEngine:
             failed_step = "unknown"
             if pos.step_index < len(steps):
                 failed_step = steps[pos.step_index].get("name", f"step {pos.step_index}")
-            return {
-                "action": "prompt_user",
-                "target": "user",
-                "message": (
-                    f"Previous run errored at step: '{failed_step}'. "
-                    "Resume from failed step or start over?"
-                ),
-                "step_name": "_confirm_error_recovery",
-                "_expect_decision": True,
-            }
+            return self._emit_decision(
+                f"Previous run errored at step: '{failed_step}'. "
+                "Resume from failed step or start over? Respond with "
+                '{"decision": "resume"} or {"decision": "restart"}.'
+            )
 
         if existing.status in ("running", "paused", "awaiting_restart"):
             if result is None:
@@ -162,16 +182,11 @@ class PipelineEngine:
                 current_step = "unknown"
                 if pos.step_index < len(steps):
                     current_step = steps[pos.step_index].get("name", f"step {pos.step_index}")
-                return {
-                    "action": "prompt_user",
-                    "target": "user",
-                    "message": (
-                        f"Previous run in progress (status: {existing.status}, "
-                        f"current step: '{current_step}'). Resume or start over?"
-                    ),
-                    "step_name": "_confirm_resume",
-                    "_expect_decision": True,
-                }
+                return self._emit_decision(
+                    f"Previous run in progress (status: {existing.status}, "
+                    f"current step: '{current_step}'). Resume or start over? "
+                    'Respond with {"decision": "resume"} or {"decision": "restart"}.'
+                )
 
         state = self._initialize()
         return self._next_instruction(state)
@@ -240,11 +255,9 @@ class PipelineEngine:
             elif state.status == "awaiting_restart" and result is None:
                 state.status = "running"
             elif state.status in ("complete", "error"):
-                return {
-                    "action": "error",
-                    "message": f"Pipeline already {state.status}. Use --init to start a new run.",
-                    "step_name": None,
-                }
+                return self._emit_error(
+                    f"Pipeline already {state.status}. Start a new run."
+                )
             else:
                 state.status = "running"
 
@@ -342,6 +355,10 @@ class PipelineEngine:
         })
         return internal_result
 
+    # ------------------------------------------------------------------
+    # Instruction resolution
+    # ------------------------------------------------------------------
+
     def _next_block_instruction(self, state: PipelineState) -> dict:
         """Get the next instruction from within a block section."""
         if not state.block_stack:
@@ -378,7 +395,7 @@ class PipelineEngine:
 
             instruction = self._build_instruction(step, module_name, resolver)
             self._save_state(state)
-            return instruction
+            return self._emit(instruction)
 
         self._advance_block(state)
         self._save_state(state)
@@ -410,31 +427,17 @@ class PipelineEngine:
                 if target_index is None:
                     state.status = "error"
                     self._save_state(state)
-                    return {
-                        "action": "error",
-                        "message": f"goto target not found: '{target_name}'",
-                        "step_name": step.get("name"),
-                    }
+                    return self._emit_error(f"goto target not found: '{target_name}'")
                 pos.step_index = target_index
                 state.set_position(pos)
                 continue
 
             if "parallel" in step:
                 branches = step["parallel"]
-                resolved_branches = []
-                for branch in branches:
-                    branch_module = self._detect_module(branch)
-                    if branch_module:
-                        branch_instruction = self._build_instruction(branch, branch_module, resolver)
-                        resolved_branches.append(branch_instruction)
-
+                instruction = self._build_parallel_instruction(branches, resolver)
                 state.set_position(pos)
                 self._save_state(state)
-                return {
-                    "action": "parallel",
-                    "branches": resolved_branches,
-                    "step_name": step.get("name", "parallel"),
-                }
+                return self._emit(instruction)
 
             if "block" in step:
                 state.block_stack.append({
@@ -490,11 +493,11 @@ class PipelineEngine:
                     pos.step_index += 1
                     state.set_position(pos)
                     self._save_state(state)
-                    return {
-                        "action": "allow_restart",
-                        "message": internal_result.get("message", ""),
-                        "step_name": step.get("name", "allow_restart"),
-                    }
+                    message = internal_result.get("message", "")
+                    return self._emit(
+                        f"[Step: {step.get('name', 'allow_restart')}] "
+                        f"Display this message to the user and then exit:\n\n{message}"
+                    )
 
                 if pos.loop_index is not None:
                     pos.loop_index += 1
@@ -508,17 +511,11 @@ class PipelineEngine:
             instruction = self._build_instruction(step, module_name, resolver)
             state.set_position(pos)
             self._save_state(state)
-            return instruction
+            return self._emit(instruction)
 
         state.status = "complete"
         self._save_state(state)
-        return {
-            "action": "complete",
-            "status": "success",
-            "summary": {
-                "steps_executed": len(state.history),
-            },
-        }
+        return self._emit_complete(state)
 
     def _find_step_by_name(self, steps: list, name: str) -> int | None:
         for i, step in enumerate(steps):

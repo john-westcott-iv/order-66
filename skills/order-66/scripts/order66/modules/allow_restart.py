@@ -8,8 +8,9 @@ class AllowRestartModule(BaseModule):
     default_target = "orders"
     required_params = ("message",)
 
-    def build_instruction(self, step, params, resolver, resolved_vars):
-        return {"message": resolver.resolve(params.get("message", ""))}
+    def agent_instructions(self, step, params, resolver, resolved_vars):
+        message = resolver.resolve(params.get("message", ""))
+        return f"Display this message to the user and then exit:\n\n{message}"
 
     def execute_internal(self, step, params, resolver):
         return {"status": "restart", "message": resolver.resolve(params.get("message", ""))}

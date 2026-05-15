@@ -1,4 +1,4 @@
-"""Tests for individual module classes — validate, build_instruction."""
+"""Tests for individual module classes — validate, agent_instructions."""
 
 from order66.engine import PipelineEngine
 from order66.modules import MODULE_REGISTRY
@@ -51,6 +51,48 @@ class TestModuleRegistry:
         assert MODULE_REGISTRY["allow_restart"].default_target == "orders"
 
 
+class TestAgentInstructions:
+    def test_skill_orchestrator(self):
+        module = SkillModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions({"name": "s1"}, {"name": "my-skill"}, resolver, {"x": 1})
+        assert "Invoke skill /my-skill directly" in instr
+        assert '"x": 1' in instr
+
+    def test_skill_sub_agent(self):
+        module = SkillModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {"name": "s1", "target": "sub_agent"}, {"name": "my-skill"}, resolver, {}
+        )
+        assert "Spawn an Agent" in instr
+        assert "/my-skill" in instr
+
+    def test_evaluate_with_response(self):
+        module = EvaluateModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {}, {"prompt": "Check this", "response": {"ok": "boolean"}}, resolver, {}
+        )
+        assert "Check this" in instr
+        assert "Respond with JSON" in instr
+        assert "ok" in instr
+
+    def test_prompt_user(self):
+        module = PromptUserModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions({}, {"message": "Confirm?"}, resolver, {})
+        assert "Ask the user" in instr
+        assert "Confirm?" in instr
+
+    def test_message(self):
+        module = MessageModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions({}, {"text": "Hello world"}, resolver, {})
+        assert "Display this message" in instr
+        assert "Hello world" in instr
+
+
 class TestEvaluateResponseSchema:
     def test_evaluate_appends_response_schema(self, pipeline_factory, state_dir):
         path = pipeline_factory({
@@ -65,11 +107,10 @@ class TestEvaluateResponseSchema:
             }],
         })
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["action"] == "evaluate"
-        assert "Respond with JSON" in instruction["prompt"]
-        assert "satisfied" in instruction["prompt"]
-        assert "reason" in instruction["prompt"]
+        output = engine.execute()
+        assert "Respond with JSON" in output["instruction"]
+        assert "satisfied" in output["instruction"]
+        assert "reason" in output["instruction"]
 
 
 class TestPromptUserResponseSchema:
@@ -83,10 +124,9 @@ class TestPromptUserResponseSchema:
             }],
         })
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["action"] == "prompt_user"
-        assert "Respond with JSON" in instruction["message"]
-        assert "confirmed" in instruction["message"]
+        output = engine.execute()
+        assert "Respond with JSON" in output["instruction"]
+        assert "confirmed" in output["instruction"]
 
 
 class TestBashInternalExecution:

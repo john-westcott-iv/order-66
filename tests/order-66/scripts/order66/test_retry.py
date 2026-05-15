@@ -18,11 +18,11 @@ class TestRetryUntil:
             "steps": [_retry_step(), {"name": "after", "message": {"text": "passed"}}],
         })
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["skill"] == "flaky"
-        instruction = engine.execute({"status": "success", "result": {"success": False}})
-        assert instruction["action"] == "skill"
-        assert instruction["skill"] == "flaky"
+        output = engine.execute()
+        assert "flaky" in output["instruction"]
+        output = engine.execute({"status": "success", "result": {"success": False}})
+        assert output["type"] == "instruction"
+        assert "flaky" in output["instruction"]
 
     def test_retry_until_success(self, pipeline_factory, state_dir):
         path = pipeline_factory({
@@ -32,9 +32,9 @@ class TestRetryUntil:
         engine = PipelineEngine(path)
         engine.execute()
         engine.execute({"status": "success", "result": {"success": False}})
-        instruction = engine.execute({"status": "success", "result": {"success": True}})
-        assert instruction["action"] == "message"
-        assert instruction["text"] == "passed"
+        output = engine.execute({"status": "success", "result": {"success": True}})
+        assert "Display this message" in output["instruction"]
+        assert "passed" in output["instruction"]
 
     def test_retries_exhausted_pauses(self, pipeline_factory, state_dir):
         path = pipeline_factory({

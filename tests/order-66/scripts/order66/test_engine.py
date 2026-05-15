@@ -63,18 +63,19 @@ class TestAutoDetect:
     def test_new_run_inits(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [{"name": "s1", "skill": {"name": "t"}}]})
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["action"] == "skill"
+        output = engine.execute()
+        assert output["type"] == "instruction"
+        assert "Invoke skill /t" in output["instruction"]
 
     def test_complete_run_restarts(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [{"name": "s1", "message": {"text": "hi"}}]})
         engine = PipelineEngine(path)
         engine.execute()
         result = engine.execute({"status": "success"})
-        assert result["action"] == "complete"
-        instruction = engine.execute()
-        assert instruction["action"] == "message"
-        assert "_notice" in instruction
+        assert result["type"] == "complete"
+        output = engine.execute()
+        assert output["type"] == "instruction"
+        assert "_notice" in output
 
     def test_incomplete_run_prompts(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [
@@ -83,9 +84,9 @@ class TestAutoDetect:
         ]})
         engine = PipelineEngine(path)
         engine.execute()
-        instruction = engine.execute()
-        assert instruction["action"] == "prompt_user"
-        assert "Resume or start over" in instruction["message"]
+        output = engine.execute()
+        assert output["type"] == "decision"
+        assert "Resume or start over" in output["instruction"]
 
     def test_incomplete_resume(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [
@@ -95,8 +96,8 @@ class TestAutoDetect:
         engine = PipelineEngine(path)
         engine.execute()
         engine.execute({"decision": "resume"})
-        instruction = engine.execute({"status": "success", "result": {}})
-        assert instruction["action"] == "message"
+        output = engine.execute({"status": "success", "result": {}})
+        assert "Display this message" in output["instruction"]
 
     def test_incomplete_restart(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [
@@ -106,8 +107,8 @@ class TestAutoDetect:
         engine = PipelineEngine(path)
         engine.execute()
         engine.execute({"status": "success", "result": {}})
-        instruction = engine.execute({"decision": "restart"})
-        assert instruction["skill"] == "first"
+        output = engine.execute({"decision": "restart"})
+        assert "Invoke skill /first" in output["instruction"]
 
 
 class TestLinearExecution:
@@ -120,10 +121,9 @@ class TestLinearExecution:
             ],
         })
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["action"] == "skill"
-        assert instruction["skill"] == "test-skill"
-        assert instruction["vars"]["msg"] == "hello world"
+        output = engine.execute()
+        assert "Invoke skill /test-skill" in output["instruction"]
+        assert "hello world" in output["instruction"]
 
     def test_internal_bash_skipped(self, pipeline_factory, state_dir):
         path = pipeline_factory({
@@ -136,9 +136,9 @@ class TestLinearExecution:
         })
         engine = PipelineEngine(path)
         engine.execute()
-        instruction = engine.execute({"status": "success", "result": {"data": 1}})
-        assert instruction["action"] == "message"
-        assert "True" in instruction["text"]
+        output = engine.execute({"status": "success", "result": {"data": 1}})
+        assert "Display this message" in output["instruction"]
+        assert "True" in output["instruction"]
 
     def test_complete_pipeline(self, pipeline_factory, state_dir):
         path = pipeline_factory({
@@ -153,7 +153,7 @@ class TestLinearExecution:
         engine.execute()
         engine.execute({"status": "success", "result": {}})
         result = engine.execute({"status": "success"})
-        assert result["action"] == "complete"
+        assert result["type"] == "complete"
 
     def test_register_stores_result(self, pipeline_factory, state_dir):
         path = pipeline_factory({
@@ -179,8 +179,8 @@ class TestWhenConditionals:
         })
         engine = PipelineEngine(path)
         engine.execute()
-        instruction = engine.execute({"status": "success", "result": {"enabled": True}})
-        assert instruction["skill"] == "true-skill"
+        output = engine.execute({"status": "success", "result": {"enabled": True}})
+        assert "Invoke skill /true-skill" in output["instruction"]
 
     def test_when_false_skipped(self, pipeline_factory, state_dir):
         path = pipeline_factory({
@@ -195,23 +195,24 @@ class TestWhenConditionals:
         engine = PipelineEngine(path)
         engine.execute()
         engine.execute({"status": "success", "result": {"enabled": True}})
-        instruction = engine.execute({"status": "success", "result": {}})
-        assert instruction["action"] == "message"
-        assert instruction["text"] == "end"
+        output = engine.execute({"status": "success", "result": {}})
+        assert "Display this message" in output["instruction"]
+        assert "end" in output["instruction"]
 
 
 class TestTargetOverride:
-    def test_skill_default_target(self, pipeline_factory, state_dir):
+    def test_skill_default_orchestrator(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [{"name": "s1", "skill": {"name": "t"}}]})
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["target"] == "orchestrator"
+        output = engine.execute()
+        assert "Invoke skill /t directly" in output["instruction"]
 
-    def test_skill_sub_agent_target(self, pipeline_factory, state_dir):
+    def test_skill_sub_agent(self, pipeline_factory, state_dir):
         path = pipeline_factory({
             "vars": {},
             "steps": [{"name": "s1", "skill": {"name": "heavy"}, "target": "sub_agent"}],
         })
         engine = PipelineEngine(path)
-        instruction = engine.execute()
-        assert instruction["target"] == "sub_agent"
+        output = engine.execute()
+        assert "Spawn an Agent" in output["instruction"]
+        assert "/heavy" in output["instruction"]
