@@ -1,7 +1,7 @@
 ---
 name: order-66
 description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-inspired YAML pipeline definitions and issues plain English instructions to the orchestrator. All control flow is deterministic Python — the orchestrator just does what it's told."
-argument-hint: "pipeline: <path> [vars: {JSON}]"
+argument-hint: "pipeline: <path> [vars: {JSON}] [extensions: <path>]"
 model: claude-opus-4-6
 allowed-tools:
   - "Bash(python3*)"
@@ -20,14 +20,17 @@ Data-driven pipeline engine. All control flow is deterministic Python — you ca
 Parse the skill argument for:
 - `pipeline:` — path to the pipeline YAML file
 - `vars:` — (optional) JSON object of run variables
+- `extensions:` — (optional) path to an extension YAML file (overrides auto-discovery)
 
 ## Execution
 
 ### Step 1: Call parse_orders.py
 
 ```bash
-python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>'
+python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' [--extensions <path>]
 ```
+
+If `extensions:` was provided, pass `--extensions <path>`. Otherwise, auto-discovery checks for installed extensions at `.claude/extensions/<skill-name>.yml` (project-local) then `~/.claude/extensions/<skill-name>.yml` (user-global).
 
 Read the plain English instruction from stdout.
 
@@ -48,3 +51,36 @@ Read the plain English instruction from stdout.
 ### Step 3: Terminal Instructions
 
 When the instruction says the pipeline is complete, errored, or needs to exit for a restart — follow those instructions and stop the loop.
+
+## Extensions
+
+Extensions modify a base pipeline without forking it. They are YAML files with three optional keys:
+
+- `pre_skill_steps` — steps prepended to the pipeline
+- `extensions` — step-level modifications (skip, override, inject pre/post steps)
+- `post_skill_steps` — steps appended to the pipeline
+
+### Auto-Discovery
+
+Before every run, Order 66 checks for an installed extension:
+1. `.claude/extensions/<skill-name>.yml` (project-local)
+2. `~/.claude/extensions/<skill-name>.yml` (user-global)
+
+Use `/bad-batch` to manage extension installation.
+
+### Extension Entry Format
+
+```yaml
+extensions:
+  - extend: "Step Name"       # case-insensitive match
+    step:
+      skip: true              # replace step with skip message
+      overrides:              # deep-merge onto step (mutually exclusive with skip)
+        retries: 6
+    pre_steps:                # inject before target step
+      - name: "Setup"
+        bash: {command: "setup.sh"}
+    post_steps:               # inject after target step
+      - name: "Cleanup"
+        bash: {command: "cleanup.sh"}
+```

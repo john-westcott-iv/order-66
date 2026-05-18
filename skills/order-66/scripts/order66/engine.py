@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from order66.extensions import discover_extension, load_extension, merge_extension
 from order66.modules import MODULE_KEYS, MODULE_REGISTRY
 from order66.resolver import JinjaResolver
 from order66.state import PipelineState
@@ -19,11 +20,29 @@ MAX_ITERATIONS = 200
 class PipelineEngine:
     """Loads a pipeline definition, manages state, and emits instructions."""
 
-    def __init__(self, pipeline_path: str, run_vars: dict | None = None):
+    def __init__(
+        self,
+        pipeline_path: str,
+        run_vars: dict | None = None,
+        extension_path: str | None = None,
+    ):
         self.pipeline_path = pipeline_path
         self.run_vars = run_vars or {}
         self.pipeline = self._load_pipeline(pipeline_path)
-        state_hash = compute_state_hash(pipeline_path, self.run_vars)
+        self.extension_warnings = []
+
+        ext_path = extension_path or discover_extension(pipeline_path)
+        if ext_path:
+            ext_data = load_extension(ext_path)
+            self.pipeline, self.extension_warnings = merge_extension(
+                self.pipeline, ext_data, ext_path,
+            )
+            state_hash = compute_state_hash(
+                pipeline_path, self.run_vars, merged_pipeline=self.pipeline,
+            )
+        else:
+            state_hash = compute_state_hash(pipeline_path, self.run_vars)
+
         self.state_file = STATE_DIR / f"{state_hash}.state.json"
 
     def _load_pipeline(self, path: str) -> dict:

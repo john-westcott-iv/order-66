@@ -159,7 +159,7 @@ class TestBlockValidation:
 
 
 class TestDuplicateNames:
-    def test_duplicate_name_warns(self, tmp_path):
+    def test_duplicate_name_errors(self, tmp_path):
         path = _write_yaml(tmp_path, {
             "vars": {},
             "steps": [
@@ -168,8 +168,8 @@ class TestDuplicateNames:
             ],
         })
         findings = validate_pipeline(path)
-        warnings = [f for f in findings if f["level"] == "warning"]
-        assert any("Duplicate" in w["message"] for w in warnings)
+        errors = [f for f in findings if f["level"] == "error"]
+        assert any("Duplicate" in e["message"] for e in errors)
 
 
 class TestStrictMode:

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from order66.extensions import load_extension, validate_extension
 from order66.modules import MODULE_KEYS, MODULE_REGISTRY
 
 
@@ -104,7 +105,7 @@ def _validate_steps(steps, registered_vars, step_names, goto_targets, findings, 
         else:
             if name in step_names:
                 findings.append({
-                    "level": "warning",
+                    "level": "error",
                     "message": f"Duplicate step name: '{name}'",
                     "step": name,
                 })
@@ -287,6 +288,56 @@ def _check_var_references(template, registered_vars, findings, step_name):
             })
 
 
+def validate_extension_file(extension_path: str, pipeline_path: str | None = None) -> list[dict]:
+    """Validate an extension YAML file. Optionally cross-check against a base pipeline."""
+    findings = []
+
+    try:
+        ext_data = load_extension(extension_path)
+    except ValueError as e:
+        findings.append({"level": "error", "message": str(e)})
+        return findings
+
+    ext_step_names: set[str] = set()
+    for key in ("pre_skill_steps", "post_skill_steps"):
+        for step in ext_data.get(key, []):
+            if isinstance(step, dict):
+                name = step.get("name")
+                if name:
+                    if name in ext_step_names:
+                        findings.append({
+                            "level": "error",
+                            "message": f"Duplicate step name in extension: '{name}'",
+                            "step": name,
+                        })
+                    ext_step_names.add(name)
+
+    for entry in ext_data.get("extensions", []):
+        for key in ("pre_steps", "post_steps"):
+            for step in entry.get(key, []):
+                if isinstance(step, dict):
+                    name = step.get("name")
+                    if name:
+                        if name in ext_step_names:
+                            findings.append({
+                                "level": "error",
+                                "message": f"Duplicate step name in extension: '{name}'",
+                                "step": name,
+                            })
+                        ext_step_names.add(name)
+
+    if pipeline_path:
+        path = Path(pipeline_path)
+        if path.exists():
+            with open(path) as f:
+                pipeline_data = yaml.safe_load(f)
+            if isinstance(pipeline_data, dict) and "steps" in pipeline_data:
+                cross_findings = validate_extension(ext_data, pipeline_data["steps"])
+                findings.extend(cross_findings)
+
+    return findings
+
+
 def get_schema() -> dict:
     """Return the Order 66 pipeline schema as structured data."""
     modules = {}
@@ -309,16 +360,23 @@ def main():
     parser.add_argument("--strict", action="store_true", help="Enable strict mode (check variable references)")
     parser.add_argument("--json", action="store_true", dest="json_output", help="Output findings as JSON")
     parser.add_argument("--schema", action="store_true", help="Dump module schema as JSON and exit")
+    parser.add_argument("--extensions", help="Path to an extension YAML file to validate")
     args = parser.parse_args()
 
     if args.schema:
         print(json.dumps(get_schema(), indent=2))
         return
 
-    if not args.pipeline:
-        parser.error("pipeline is required (unless using --schema)")
+    if not args.pipeline and not args.extensions:
+        parser.error("pipeline is required (unless using --schema or --extensions)")
 
-    findings = validate_pipeline(args.pipeline, strict=args.strict)
+    findings = []
+
+    if args.pipeline:
+        findings.extend(validate_pipeline(args.pipeline, strict=args.strict))
+
+    if args.extensions:
+        findings.extend(validate_extension_file(args.extensions, pipeline_path=args.pipeline))
 
     if args.json_output:
         print(json.dumps(findings, indent=2))

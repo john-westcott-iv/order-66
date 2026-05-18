@@ -16,15 +16,22 @@ def canonicalize_value(raw: str) -> str:
     return raw
 
 
-def compute_state_hash(pipeline_path: str, run_vars: dict) -> str:
+def compute_state_hash(
+    pipeline_path: str,
+    run_vars: dict,
+    merged_pipeline: dict | None = None,
+) -> str:
     """Compute a deterministic hash for the state filename.
 
-    Includes pipeline path and all run vars. Sorting ensures
-    consistent ordering regardless of input order.
+    Includes pipeline path, run vars, and optionally merged pipeline
+    content (when extensions are active). Sorting ensures consistent
+    ordering regardless of input order.
     """
     parts = {
         "pipeline": str(Path(pipeline_path).resolve()),
         "vars": run_vars,
     }
-    normalized = json.dumps(parts, sort_keys=True)
+    if merged_pipeline is not None:
+        parts["merged_content"] = merged_pipeline
+    normalized = json.dumps(parts, sort_keys=True, default=str)
     return hashlib.sha256(normalized.encode()).hexdigest()[:16]

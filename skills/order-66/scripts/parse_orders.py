@@ -44,6 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--result", help="JSON result from the previous instruction")
     parser.add_argument("--result-file", help="Path to a file containing the JSON result")
     parser.add_argument("--status", action="store_true", help="Show current status without advancing")
+    parser.add_argument("--extensions", help="Path to an extension YAML file (overrides auto-discovery)")
     return parser
 
 
@@ -75,7 +76,11 @@ def main():
     run_vars = _parse_vars(args.vars)
 
     try:
-        engine = PipelineEngine(args.pipeline, run_vars=run_vars)
+        engine = PipelineEngine(
+            args.pipeline,
+            run_vars=run_vars,
+            extension_path=args.extensions,
+        )
     except (FileNotFoundError, ValueError) as e:
         output = {"action": "error", "message": str(e), "step_name": None}
         print(json.dumps(output, indent=2))
