@@ -120,6 +120,9 @@ def main():
 
     try:
         output = engine.execute(result)
+        progress = output.get("progress")
+        if progress:
+            print(f"PROGRESS:{json.dumps(progress)}")
         print(output.get("instruction", ""))
         if output.get("type") == "error":
             sys.exit(1)

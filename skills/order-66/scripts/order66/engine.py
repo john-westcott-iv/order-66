@@ -377,6 +377,57 @@ class PipelineEngine:
         return internal_result
 
     # ------------------------------------------------------------------
+    # Progress tracking
+    # ------------------------------------------------------------------
+
+    def _build_progress(self, state: PipelineState) -> dict:
+        """Build a rolling progress window: last 2 completed, current, next 2."""
+        steps = self._get_steps()
+        pos = state.get_position()
+
+        completed = []
+        seen_names = set()
+        for entry in reversed(state.history):
+            name = entry.get("step", "")
+            if not name or name == "unnamed" or name in seen_names:
+                continue
+            seen_names.add(name)
+            result = entry.get("result", {})
+            if isinstance(result, dict):
+                status = result.get("status", "success")
+            else:
+                status = "success"
+            completed.insert(0, {"name": name, "status": status})
+            if len(completed) >= 2:
+                break
+
+        current = None
+        if pos.step_index < len(steps):
+            current = steps[pos.step_index].get("name")
+
+        upcoming = []
+        for step in steps[pos.step_index + 1:]:
+            name = step.get("name")
+            if name:
+                upcoming.append(name)
+                if len(upcoming) >= 2:
+                    break
+
+        return {
+            "completed": completed,
+            "current": current,
+            "upcoming": upcoming,
+            "step_index": pos.step_index,
+            "total_steps": len(steps),
+        }
+
+    def _emit_with_progress(self, instruction: str, state: PipelineState) -> dict:
+        """Wrap an instruction with progress metadata."""
+        output = self._emit(instruction)
+        output["progress"] = self._build_progress(state)
+        return output
+
+    # ------------------------------------------------------------------
     # Instruction resolution
     # ------------------------------------------------------------------
 
@@ -400,6 +451,14 @@ class PipelineEngine:
 
             when_expr = step.get("when")
             if when_expr and not resolver.evaluate_condition(when_expr):
+                step_name = step.get("name")
+                if step_name:
+                    state.history.append({
+                        "step": step_name,
+                        "result": {"status": "skipped"},
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "internal": True,
+                    })
                 frame["task_index"] += 1
                 continue
 
@@ -416,7 +475,7 @@ class PipelineEngine:
 
             instruction = self._build_instruction(step, module_name, resolver)
             self._save_state(state)
-            return self._emit(instruction)
+            return self._emit_with_progress(instruction, state)
 
         self._advance_block(state)
         self._save_state(state)
@@ -469,7 +528,7 @@ class PipelineEngine:
                 instruction = self._build_parallel_instruction(branches, resolver)
                 state.set_position(pos)
                 self._save_state(state)
-                return self._emit(instruction)
+                return self._emit_with_progress(instruction, state)
 
             if "block" in step:
                 state.block_stack.append({
@@ -488,6 +547,14 @@ class PipelineEngine:
 
             when_expr = step.get("when")
             if when_expr and not resolver.evaluate_condition(when_expr):
+                step_name = step.get("name")
+                if step_name:
+                    state.history.append({
+                        "step": step_name,
+                        "result": {"status": "skipped"},
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "internal": True,
+                    })
                 pos.step_index += 1
                 state.set_position(pos)
                 continue
@@ -526,9 +593,10 @@ class PipelineEngine:
                     state.set_position(pos)
                     self._save_state(state)
                     message = internal_result.get("message", "")
-                    return self._emit(
+                    return self._emit_with_progress(
                         f"[Step: {step.get('name', 'allow_restart')}] "
-                        f"Display this message to the user and then exit:\n\n{message}"
+                        f"Display this message to the user and then exit:\n\n{message}",
+                        state,
                     )
 
                 if pos.loop_index is not None:
@@ -543,7 +611,7 @@ class PipelineEngine:
             instruction = self._build_instruction(step, module_name, resolver)
             state.set_position(pos)
             self._save_state(state)
-            return self._emit(instruction)
+            return self._emit_with_progress(instruction, state)
 
         state.status = "complete"
         self._save_state(state)

@@ -9,11 +9,42 @@ allowed-tools:
   - Write
   - Agent
   - Skill
+  - TaskCreate
+  - TaskUpdate
 ---
 
 # Order 66
 
 Data-driven pipeline engine. All control flow is deterministic Python — you cannot skip phases because you don't know what they are.
+
+## CRITICAL — Two Rules You Must Follow
+
+### Rule 1: Bash Description
+
+EVERY call to `parse_orders.py` MUST include a `description` parameter on the Bash tool. Never call it without one.
+
+- **Initial call** (no previous step): `description: "Initialize pipeline"`
+- **Subsequent calls**: `description: "Execute: <step name>"` where `<step name>` comes from the `[Step: ...]` prefix in the previous instruction
+
+**Why**: Without a description, the user sees a long `python3 /path/to/parse_orders.py ...` command that tells them nothing about what's happening. The description shows them which pipeline step is running at a glance.
+
+### Rule 2: Task Progress from PROGRESS Line
+
+The first line of `parse_orders.py` output starts with `PROGRESS:` followed by JSON. You MUST parse it and manage tasks BEFORE executing the step instruction.
+
+The JSON contains: `completed` (list of `{"name", "status"}`), `current` (string), `upcoming` (list of strings).
+
+**Why**: The task list gives the user real-time visibility into pipeline progress — they can see which steps completed, what's running now, and how far along they are. Without it, the user has no way to tell if the pipeline is stuck or how much work remains. This is essential for user confidence during long-running pipelines.
+
+**On every call to parse_orders.py, do this immediately after reading the output:**
+
+1. If any step in `completed` has a task you created that is still in_progress, mark it completed with TaskUpdate
+2. Call TaskCreate with `subject` set to `current` and `activeForm` set to `current`, then immediately call TaskUpdate to set it to `in_progress`
+3. Do NOT create tasks for `upcoming` — they are estimates and may be skipped
+
+**Then** execute the step instruction that follows the PROGRESS line.
+
+---
 
 ## Input
 
@@ -32,21 +63,19 @@ python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json
 
 If `extensions:` was provided, pass `--extensions <path>`. Otherwise, auto-discovery checks for installed extensions at `.claude/extensions/<skill-name>.yml` (project-local) then `~/.claude/extensions/<skill-name>.yml` (user-global).
 
-Read the plain English instruction from stdout.
+Read the output from stdout. The first line is `PROGRESS:{json}` — apply Rule 2 above. The remaining lines are the step instruction.
 
 ### Step 2: Orchestrator Loop
 
-1. **Read the instruction** from stdout — it tells you exactly what to do. Instructions start with `[Step: <name>]` — extract the step name.
-2. **Do what it says** — invoke a skill, spawn an agent, ask the user, display a message, etc.
+1. **Read the output** — first line is PROGRESS (apply Rule 2), rest is the step instruction starting with `[Step: <name>]`
+2. **Do what the instruction says** — invoke a skill, spawn an agent, ask the user, display a message, etc.
 3. **Write your result** to a unique temp file as JSON: `{"status": "success", "result": <output>}`
-4. **Call parse_orders.py again** with the result. Use the step name as the Bash tool description so the user sees the step name instead of the raw command:
+4. **Call parse_orders.py again** with the result (apply Rule 1 for description):
    ```bash
-   # description: "Execute: <step name>"
    python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' --result-file <temp-file>
    ```
-5. **Read the next instruction** and repeat
-
-**Bash description rule**: Every call to `parse_orders.py` MUST set the Bash tool `description` to `"Execute: <step name>"` where `<step name>` comes from the `[Step: ...]` prefix in the previous instruction. For the initial call (no previous step), use `"Initialize pipeline"`.
+5. **Read the output** — apply Rule 2 for the PROGRESS line, then execute the next step instruction
+6. **Repeat** until terminal
 
 ### Step 3: Terminal Instructions
 
