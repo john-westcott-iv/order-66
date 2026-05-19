@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[5] / ".claude" / "skills" / "order-66" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "skills" / "order-66" / "scripts"))
 
 from parse_orders import build_parser  # noqa: E402, I001
 
