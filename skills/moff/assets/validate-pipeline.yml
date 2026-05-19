@@ -6,7 +6,7 @@ pipeline:
   description: Validate an Order 66 pipeline YAML file
 
 vars:
-  order66_skill_path: .claude/skills/order-66
+  order66_skill_path: skills/order-66
 
 steps:
   - name: Get pipeline path

@@ -13,6 +13,12 @@ Create and validate Order 66 pipeline YAML files. Powered by Order 66.
 
 ## Execution
 
+First, verify that the order-66 skill is available. If it is not installed, display this error and stop:
+
+```
+Error: Order 66 skill not found. Moff requires the order-66 skill to be installed.
+```
+
 Parse the user's input to determine the mode, then invoke Order 66 with the appropriate pipeline.
 
 ### Create Mode
@@ -20,7 +26,7 @@ Parse the user's input to determine the mode, then invoke Order 66 with the appr
 If the argument is `create` or empty:
 
 ```
-Skill(order-66, "pipeline: .claude/skills/moff/assets/create-pipeline.yml")
+Skill(order-66, "pipeline: skills/moff/assets/create-pipeline.yml")
 ```
 
 ### Validate Mode
@@ -28,5 +34,5 @@ Skill(order-66, "pipeline: .claude/skills/moff/assets/create-pipeline.yml")
 If the argument is `validate` (optionally followed by a path):
 
 ```
-Skill(order-66, "pipeline: .claude/skills/moff/assets/validate-pipeline.yml")
+Skill(order-66, "pipeline: skills/moff/assets/validate-pipeline.yml")
 ```
