@@ -27,6 +27,8 @@ class PipelineState:
     status: str = "running"
     created_at: str = ""
     updated_at: str = ""
+    task_ids: dict = field(default_factory=dict)
+    needs_task_setup: bool = True
 
     def get_position(self) -> Position:
         return Position(**self.position)

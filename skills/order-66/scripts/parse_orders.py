@@ -120,9 +120,21 @@ def main():
 
     try:
         output = engine.execute(result)
-        progress = output.get("progress")
-        if progress:
-            print(f"PROGRESS:{json.dumps(progress)}")
+        task_ops = output.get("task_ops", [])
+        for op in task_ops:
+            if op["op"] == "create":
+                parts = [f'subject="{op["subject"]}"']
+                if op.get("set_in_progress"):
+                    parts.append(f'activeForm="{op["activeForm"]}"')
+                    parts.append("set_in_progress=true")
+                print(f'TaskCreate({", ".join(parts)})')
+            elif op["op"] == "update":
+                parts = [f'taskId="{op["taskId"]}"', f'status="{op["status"]}"']
+                if "activeForm" in op:
+                    parts.append(f'activeForm="{op["activeForm"]}"')
+                print(f'TaskUpdate({", ".join(parts)})')
+        if task_ops:
+            print()
         print(output.get("instruction", ""))
         if output.get("type") == "error":
             sys.exit(1)

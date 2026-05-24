@@ -1,5 +1,6 @@
 """Tests for block/rescue/always in PipelineEngine."""
 
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 
 
@@ -20,7 +21,7 @@ class TestBlockRescueAlways:
     def test_block_success_path(self, pipeline_factory, state_dir):
         path = self._block_pipeline(pipeline_factory)
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "block-skill" in output["instruction"]
         output = engine.execute({"status": "success", "result": {"ok": True}})
         assert "Display this exact message" in output["instruction"]
@@ -29,14 +30,14 @@ class TestBlockRescueAlways:
     def test_block_failure_to_rescue(self, pipeline_factory, state_dir):
         path = self._block_pipeline(pipeline_factory)
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         output = engine.execute({"status": "failure", "error": "crash"})
         assert "rescue-skill" in output["instruction"]
 
     def test_block_rescue_then_always(self, pipeline_factory, state_dir):
         path = self._block_pipeline(pipeline_factory)
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         engine.execute({"status": "failure", "error": "crash"})
         output = engine.execute({"status": "success", "result": {"recovered": True}})
         assert "Display this exact message" in output["instruction"]

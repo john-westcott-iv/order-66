@@ -1,5 +1,6 @@
 """Tests for loop execution in PipelineEngine."""
 
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 
 
@@ -14,7 +15,7 @@ class TestLoop:
             ],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "Display this exact message" in output["instruction"]
         assert "cloned all" in output["instruction"]
         state = engine._load_state()

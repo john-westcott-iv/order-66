@@ -1,5 +1,6 @@
 """Tests for allow_restart module in PipelineEngine."""
 
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 
 
@@ -14,7 +15,7 @@ class TestAllowRestart:
             ],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         output = engine.execute({"status": "success", "result": {"done": True}})
         assert "Come back later" in output["instruction"]
         state = engine._load_state()
@@ -30,9 +31,13 @@ class TestAllowRestart:
             ],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         engine.execute({"status": "success", "result": {"done": True}})
         output = engine.execute()
         assert output["type"] == "decision"
-        output = engine.execute({"decision": "resume"})
+        resume_setup = engine.execute({"decision": "resume"})
+        assert resume_setup["type"] == "setup"
+        step_names = [op["subject"] for op in resume_setup["task_ops"]]
+        task_ids = {name: str(i + 1) for i, name in enumerate(step_names)}
+        output = engine.execute({"status": "success", "task_ids": task_ids})
         assert "resumed" in output["instruction"]

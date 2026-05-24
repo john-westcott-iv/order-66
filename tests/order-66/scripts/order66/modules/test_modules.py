@@ -1,5 +1,6 @@
 """Tests for individual module classes — validate, agent_instructions."""
 
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 from order66.modules import MODULE_REGISTRY
 from order66.modules.bash import BashModule
@@ -108,7 +109,7 @@ class TestEvaluateResponseSchema:
             }],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "Respond with JSON" in output["instruction"]
         assert "satisfied" in output["instruction"]
         assert "reason" in output["instruction"]
@@ -125,7 +126,7 @@ class TestPromptUserResponseSchema:
             }],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "Respond with JSON" in output["instruction"]
         assert "confirmed" in output["instruction"]
 

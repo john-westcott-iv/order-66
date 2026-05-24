@@ -1,5 +1,6 @@
 """Tests for engine safety limits."""
 
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 
 
@@ -15,7 +16,7 @@ class TestMaxIterations:
         })
         engine = PipelineEngine(path)
         result = {"status": "success", "result": {}}
-        output = engine.execute()
+        output = execute_past_setup(engine)
         for _ in range(10):
             if output["type"] == "error":
                 break
@@ -33,6 +34,6 @@ class TestMaxIterations:
             ],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert output["type"] == "instruction"
         assert "test" in output["instruction"]

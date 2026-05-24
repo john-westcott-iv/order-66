@@ -1,5 +1,6 @@
 """Tests for parallel execution in PipelineEngine."""
 
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 
 
@@ -18,7 +19,7 @@ class TestParallel:
             ],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert output["type"] == "instruction"
         assert "concurrently" in output["instruction"]
         assert "skill-a" in output["instruction"]

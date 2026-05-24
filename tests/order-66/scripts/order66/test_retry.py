@@ -1,5 +1,6 @@
 """Tests for retry/until logic in PipelineEngine."""
 
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 
 
@@ -18,7 +19,7 @@ class TestRetryUntil:
             "steps": [_retry_step(), {"name": "after", "message": {"text": "passed"}}],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "flaky" in output["instruction"]
         output = engine.execute({"status": "success", "result": {"success": False}})
         assert output["type"] == "instruction"
@@ -30,7 +31,7 @@ class TestRetryUntil:
             "steps": [_retry_step(), {"name": "after", "message": {"text": "passed"}}],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         engine.execute({"status": "success", "result": {"success": False}})
         output = engine.execute({"status": "success", "result": {"success": True}})
         assert "Display this exact message" in output["instruction"]
@@ -42,7 +43,7 @@ class TestRetryUntil:
             "steps": [_retry_step(), {"name": "after", "message": {"text": "passed"}}],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         engine.execute({"status": "success", "result": {"success": False}})
         engine.execute({"status": "success", "result": {"success": False}})
         engine.execute({"status": "success", "result": {"success": False}})

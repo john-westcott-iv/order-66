@@ -1,6 +1,7 @@
 """Tests for order66.engine — PipelineEngine core functionality."""
 
 import pytest
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 
 
@@ -63,18 +64,18 @@ class TestAutoDetect:
     def test_new_run_inits(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [{"name": "s1", "skill": {"name": "t"}}]})
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert output["type"] == "instruction"
         assert "Invoke skill /t" in output["instruction"]
 
     def test_complete_run_restarts(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [{"name": "s1", "message": {"text": "hi"}}]})
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         result = engine.execute({"status": "success"})
         assert result["type"] == "complete"
         output = engine.execute()
-        assert output["type"] == "instruction"
+        assert output["type"] == "setup"
         assert "_notice" in output
 
     def test_incomplete_run_prompts(self, pipeline_factory, state_dir):
@@ -83,7 +84,7 @@ class TestAutoDetect:
             {"name": "s2", "message": {"text": "hi"}},
         ]})
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         output = engine.execute()
         assert output["type"] == "decision"
         assert "Resume or start over" in output["instruction"]
@@ -94,8 +95,10 @@ class TestAutoDetect:
             {"name": "s2", "message": {"text": "done"}},
         ]})
         engine = PipelineEngine(path)
-        engine.execute()
-        engine.execute({"decision": "resume"})
+        execute_past_setup(engine)
+        resume_setup = engine.execute({"decision": "resume"})
+        assert resume_setup["type"] == "setup"
+        output = execute_past_setup(engine, [op["subject"] for op in resume_setup["task_ops"]])
         output = engine.execute({"status": "success", "result": {}})
         assert "Display this exact message" in output["instruction"]
 
@@ -105,9 +108,11 @@ class TestAutoDetect:
             {"name": "s2", "skill": {"name": "second"}},
         ]})
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         engine.execute({"status": "success", "result": {}})
-        output = engine.execute({"decision": "restart"})
+        restart_setup = engine.execute({"decision": "restart"})
+        assert restart_setup["type"] == "setup"
+        output = execute_past_setup(engine, [op["subject"] for op in restart_setup["task_ops"]])
         assert "Invoke skill /first" in output["instruction"]
 
 
@@ -121,7 +126,7 @@ class TestLinearExecution:
             ],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "Invoke skill /test-skill" in output["instruction"]
         assert "hello world" in output["instruction"]
 
@@ -135,7 +140,7 @@ class TestLinearExecution:
             ],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         output = engine.execute({"status": "success", "result": {"data": 1}})
         assert "Display this exact message" in output["instruction"]
         assert "True" in output["instruction"]
@@ -150,7 +155,7 @@ class TestLinearExecution:
             ],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         engine.execute({"status": "success", "result": {}})
         result = engine.execute({"status": "success"})
         assert result["type"] == "complete"
@@ -161,7 +166,7 @@ class TestLinearExecution:
             "steps": [{"name": "s1", "skill": {"name": "t"}, "register": "r1"}],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         engine.execute({"status": "success", "result": {"mykey": "myval"}})
         state = engine._load_state()
         assert state.variables["r1"]["mykey"] == "myval"
@@ -178,7 +183,7 @@ class TestWhenConditionals:
             ],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         output = engine.execute({"status": "success", "result": {"enabled": True}})
         assert "Invoke skill /true-skill" in output["instruction"]
 
@@ -193,7 +198,7 @@ class TestWhenConditionals:
             ],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         engine.execute({"status": "success", "result": {"enabled": True}})
         output = engine.execute({"status": "success", "result": {}})
         assert "Display this exact message" in output["instruction"]
@@ -204,7 +209,7 @@ class TestTargetOverride:
     def test_skill_default_orchestrator(self, pipeline_factory, state_dir):
         path = pipeline_factory({"vars": {}, "steps": [{"name": "s1", "skill": {"name": "t"}}]})
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "Invoke skill /t directly" in output["instruction"]
 
     def test_skill_sub_agent(self, pipeline_factory, state_dir):
@@ -213,6 +218,6 @@ class TestTargetOverride:
             "steps": [{"name": "s1", "skill": {"name": "heavy"}, "target": "sub_agent"}],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "Spawn an Agent" in output["instruction"]
         assert "/heavy" in output["instruction"]

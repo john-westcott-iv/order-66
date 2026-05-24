@@ -1,5 +1,6 @@
 """Tests for goto control flow in PipelineEngine."""
 
+from conftest import execute_past_setup
 from order66.engine import PipelineEngine
 
 
@@ -14,7 +15,7 @@ class TestGoto:
             ],
         })
         engine = PipelineEngine(path)
-        output = engine.execute()
+        output = execute_past_setup(engine)
         assert "counter" in output["instruction"]
         output = engine.execute({"status": "success", "result": {"value": 1}})
         assert output["type"] == "instruction"
@@ -30,7 +31,7 @@ class TestGoto:
             ],
         })
         engine = PipelineEngine(path)
-        engine.execute()
+        execute_past_setup(engine)
         output = engine.execute({"status": "success", "result": {"value": 5}})
         assert "Display this exact message" in output["instruction"]
 
@@ -40,6 +41,8 @@ class TestGoto:
             "steps": [{"name": "Bad goto", "goto": "Nonexistent"}],
         })
         engine = PipelineEngine(path)
-        result = engine.execute()
+        setup = engine.execute()
+        assert setup["type"] == "setup"
+        result = engine.execute({"status": "success", "task_ids": {"Bad goto": "1"}})
         assert result["type"] == "error"
         assert "not found" in result["instruction"]

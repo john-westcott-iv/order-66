@@ -31,3 +31,14 @@ def pipeline_factory(tmp_path):
             yaml.dump(data, f)
         return str(path)
     return _make
+
+
+def execute_past_setup(engine, step_names=None):
+    """Run setup phase and return first instruction output."""
+    setup = engine.execute()
+    if setup["type"] != "setup":
+        return setup
+    if step_names is None:
+        step_names = [op["subject"] for op in setup.get("task_ops", [])]
+    task_ids = {name: str(i + 1) for i, name in enumerate(step_names)}
+    return engine.execute({"status": "success", "task_ids": task_ids})

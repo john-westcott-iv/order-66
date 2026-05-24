@@ -44,6 +44,7 @@ class PipelineEngine:
             state_hash = compute_state_hash(pipeline_path, self.run_vars)
 
         self.state_file = STATE_DIR / f"{state_hash}.state.json"
+        self._pending_task_ops: list[dict] = []
 
     def _load_pipeline(self, path: str) -> dict:
         pipeline_path = Path(path)
@@ -120,10 +121,10 @@ class PipelineEngine:
         return {"type": "instruction", "instruction": instruction}
 
     def _emit_complete(self, state: PipelineState) -> dict:
-        return {
-            "type": "complete",
-            "instruction": f"Pipeline complete. {len(state.history)} steps executed.",
-        }
+        return self._emit_with_task_ops(
+            f"Pipeline complete. {len(state.history)} steps executed.",
+            state, output_type="complete",
+        )
 
     def _emit_error(self, message: str) -> dict:
         return {"type": "error", "instruction": f"Pipeline error: {message}"}
@@ -161,26 +162,37 @@ class PipelineEngine:
         """Smart entry point — auto-detects init vs resume vs fresh start."""
         if not self.state_file.exists():
             state = self._initialize()
-            return self._next_instruction(state)
+            return self._emit_setup(state)
 
         existing = self._load_state()
 
         if result and result.get("decision") == "restart":
             self.state_file.unlink()
             state = self._initialize()
-            return self._next_instruction(state)
+            return self._emit_setup(state)
         if result and result.get("decision") == "resume":
             existing.status = "running"
+            existing.task_ids = {}
+            existing.needs_task_setup = True
             self._save_state(existing)
-            return self._next_instruction(existing)
+            return self._emit_setup(existing)
 
         if result and "decision" not in result:
+            if existing.needs_task_setup and "task_ids" in result:
+                existing.task_ids = result["task_ids"]
+                existing.needs_task_setup = False
+                self._save_state(existing)
+                self._pending_task_ops = []
+                return self._next_instruction(existing)
             return self.advance(result)
+
+        if existing.needs_task_setup and result is None:
+            return self._emit_setup(existing)
 
         if existing.status == "complete":
             self.state_file.unlink()
             state = self._initialize()
-            output = self._next_instruction(state)
+            output = self._emit_setup(state)
             output["_notice"] = "Previous run with these inputs completed. Starting fresh."
             return output
 
@@ -210,7 +222,7 @@ class PipelineEngine:
                 )
 
         state = self._initialize()
-        return self._next_instruction(state)
+        return self._emit_setup(state)
 
     def _get_current_step(self, state: PipelineState) -> dict | None:
         """Get the step that was last emitted, accounting for block_stack."""
@@ -268,6 +280,7 @@ class PipelineEngine:
 
     def advance(self, result: dict | None = None) -> dict:
         """Process the previous result and return the next instruction."""
+        self._pending_task_ops = []
         state = self._load_state()
 
         if state.status != "running":
@@ -283,6 +296,10 @@ class PipelineEngine:
                 state.status = "running"
 
         if result is not None:
+            new_ids = result.get("task_ids", {})
+            if new_ids:
+                state.task_ids.update(new_ids)
+
             current_step = self._get_current_step(state)
             if current_step:
                 step_name = current_step.get("name", "unnamed")
@@ -300,6 +317,8 @@ class PipelineEngine:
                 if module_name and self._check_retry(state, current_step, module_name, result):
                     self._save_state(state)
                     return self._next_instruction(state)
+
+                self._add_complete_op(state, step_name)
 
                 failed = result.get("status") == "failure"
                 if state.block_stack:
@@ -377,55 +396,70 @@ class PipelineEngine:
         return internal_result
 
     # ------------------------------------------------------------------
-    # Progress tracking
+    # Task operations
     # ------------------------------------------------------------------
 
-    def _build_progress(self, state: PipelineState) -> dict:
-        """Build a rolling progress window: last 2 completed, current, next 2."""
+    def _build_setup_ops(self, state: PipelineState) -> list[dict]:
+        """Create TaskCreate ops for all remaining named steps."""
         steps = self._get_steps()
         pos = state.get_position()
-
-        completed = []
-        seen_names = set()
-        for entry in reversed(state.history):
-            name = entry.get("step", "")
-            if not name or name == "unnamed" or name in seen_names:
-                continue
-            seen_names.add(name)
-            result = entry.get("result", {})
-            if isinstance(result, dict):
-                status = result.get("status", "success")
-            else:
-                status = "success"
-            completed.insert(0, {"name": name, "status": status})
-            if len(completed) >= 2:
-                break
-
-        current = None
-        if pos.step_index < len(steps):
-            current = steps[pos.step_index].get("name")
-
-        upcoming = []
-        for step in steps[pos.step_index + 1:]:
+        ops = []
+        for i in range(pos.step_index, len(steps)):
+            step = steps[i]
             name = step.get("name")
-            if name:
-                upcoming.append(name)
-                if len(upcoming) >= 2:
-                    break
+            if not name or "goto" in step:
+                continue
+            ops.append({"op": "create", "subject": name})
+        return ops
 
-        return {
-            "completed": completed,
-            "current": current,
-            "upcoming": upcoming,
-            "step_index": pos.step_index,
-            "total_steps": len(steps),
-        }
+    def _emit_setup(self, state: PipelineState) -> dict:
+        """Emit setup phase: TaskCreate ops for all remaining steps."""
+        ops = self._build_setup_ops(state)
+        instruction = (
+            "Create these tasks and return the task IDs in your result as: "
+            '{"status": "success", "task_ids": {"<subject>": "<id>", ...}}'
+        )
+        return {"type": "setup", "task_ops": ops, "instruction": instruction}
 
-    def _emit_with_progress(self, instruction: str, state: PipelineState) -> dict:
-        """Wrap an instruction with progress metadata."""
-        output = self._emit(instruction)
-        output["progress"] = self._build_progress(state)
+    def _emit_with_task_ops(self, instruction: str, state: PipelineState,
+                            output_type: str = "instruction") -> dict:
+        """Wrap instruction with accumulated task ops."""
+        output = {"type": output_type, "instruction": instruction}
+        if self._pending_task_ops:
+            output["task_ops"] = self._pending_task_ops
+            self._pending_task_ops = []
         return output
+
+    def _progress_indicator(self, state: PipelineState) -> str:
+        """Build [X/Y] progress indicator."""
+        pos = state.get_position()
+        total = len(self._get_steps())
+        return f"[{pos.step_index + 1}/{total}]"
+
+    def _add_complete_op(self, state: PipelineState, step_name: str) -> None:
+        """Add a TaskUpdate(completed) op and drop the task_id."""
+        task_id = state.task_ids.get(step_name)
+        if task_id:
+            self._pending_task_ops.append({
+                "op": "update", "taskId": task_id, "status": "completed",
+            })
+            del state.task_ids[step_name]
+
+    def _add_in_progress_op(self, state: PipelineState, step_name: str) -> None:
+        """Add a TaskUpdate(in_progress) or TaskCreate if no ID exists."""
+        task_id = state.task_ids.get(step_name)
+        indicator = self._progress_indicator(state)
+        active_form = f"{indicator} {step_name}"
+        if task_id:
+            self._pending_task_ops.append({
+                "op": "update", "taskId": task_id,
+                "status": "in_progress", "activeForm": active_form,
+            })
+        else:
+            self._pending_task_ops.append({
+                "op": "create", "subject": step_name,
+                "set_in_progress": True, "activeForm": active_form,
+            })
 
     # ------------------------------------------------------------------
     # Instruction resolution
@@ -453,6 +487,7 @@ class PipelineEngine:
             if when_expr and not resolver.evaluate_condition(when_expr):
                 step_name = step.get("name")
                 if step_name:
+                    self._add_complete_op(state, step_name)
                     state.history.append({
                         "step": step_name,
                         "result": {"status": "skipped"},
@@ -464,6 +499,8 @@ class PipelineEngine:
 
             internal_result = self._handle_internal_step(step, module_name, resolver, state)
             if internal_result is not None:
+                step_name = step.get("name", "internal")
+                self._add_complete_op(state, step_name)
                 if internal_result.get("status") == "failure":
                     self._advance_block(state, failed=True)
                     self._save_state(state)
@@ -473,9 +510,11 @@ class PipelineEngine:
                 frame["task_index"] += 1
                 continue
 
+            step_name = step.get("name", "unnamed")
+            self._add_in_progress_op(state, step_name)
             instruction = self._build_instruction(step, module_name, resolver)
             self._save_state(state)
-            return self._emit_with_progress(instruction, state)
+            return self._emit_with_task_ops(instruction, state)
 
         self._advance_block(state)
         self._save_state(state)
@@ -525,10 +564,13 @@ class PipelineEngine:
 
             if "parallel" in step:
                 branches = step["parallel"]
+                step_name = step.get("name")
+                if step_name:
+                    self._add_in_progress_op(state, step_name)
                 instruction = self._build_parallel_instruction(branches, resolver)
                 state.set_position(pos)
                 self._save_state(state)
-                return self._emit_with_progress(instruction, state)
+                return self._emit_with_task_ops(instruction, state)
 
             if "block" in step:
                 state.block_stack.append({
@@ -549,6 +591,7 @@ class PipelineEngine:
             if when_expr and not resolver.evaluate_condition(when_expr):
                 step_name = step.get("name")
                 if step_name:
+                    self._add_complete_op(state, step_name)
                     state.history.append({
                         "step": step_name,
                         "result": {"status": "skipped"},
@@ -587,13 +630,16 @@ class PipelineEngine:
 
             internal_result = self._handle_internal_step(step, module_name, resolver, state)
             if internal_result is not None:
+                step_name = step.get("name", "internal")
+                self._add_complete_op(state, step_name)
+
                 if module_name == "allow_restart":
                     state.status = "awaiting_restart"
                     pos.step_index += 1
                     state.set_position(pos)
                     self._save_state(state)
                     message = internal_result.get("message", "")
-                    return self._emit_with_progress(
+                    return self._emit_with_task_ops(
                         f"[Step: {step.get('name', 'allow_restart')}] "
                         f"Display this message to the user and then exit:\n\n{message}",
                         state,
@@ -608,10 +654,12 @@ class PipelineEngine:
                 state.set_position(pos)
                 continue
 
+            step_name = step.get("name", "unnamed")
+            self._add_in_progress_op(state, step_name)
             instruction = self._build_instruction(step, module_name, resolver)
             state.set_position(pos)
             self._save_state(state)
-            return self._emit_with_progress(instruction, state)
+            return self._emit_with_task_ops(instruction, state)
 
         state.status = "complete"
         self._save_state(state)

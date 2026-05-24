@@ -28,21 +28,16 @@ EVERY call to `parse_orders.py` MUST include a `description` parameter on the Ba
 
 **Why**: Without a description, the user sees a long `python3 /path/to/parse_orders.py ...` command that tells them nothing about what's happening. The description shows them which pipeline step is running at a glance.
 
-### Rule 2: Task Progress from PROGRESS Line
+### Rule 2: Task Operations
 
-The first line of `parse_orders.py` output starts with `PROGRESS:` followed by JSON. You MUST parse it and manage tasks BEFORE executing the step instruction.
+Output from `parse_orders.py` may contain task operations (TaskCreate/TaskUpdate lines) before the step instruction, separated by a blank line.
 
-The JSON contains: `completed` (list of `{"name", "status"}`), `current` (string), `upcoming` (list of strings).
+1. Execute each TaskCreate/TaskUpdate line in order, exactly as written
+2. For each TaskCreate, include the returned task ID in your result as `"task_ids": {"<subject>": "<id>", ...}`
+3. For TaskCreate with `set_in_progress=true`, immediately set the new task to in_progress with the given activeForm
+4. After all task operations, execute the step instruction
 
-**Why**: The task list gives the user real-time visibility into pipeline progress — they can see which steps completed, what's running now, and how far along they are. Without it, the user has no way to tell if the pipeline is stuck or how much work remains. This is essential for user confidence during long-running pipelines.
-
-**On every call to parse_orders.py, do this immediately after reading the output:**
-
-1. If any step in `completed` has a task you created that is still in_progress, mark it completed with TaskUpdate
-2. Call TaskCreate with `subject` set to `current` and `activeForm` set to `current`, then immediately call TaskUpdate to set it to `in_progress`
-3. Do NOT create tasks for `upcoming` — they are estimates and may be skipped
-
-**Then** execute the step instruction that follows the PROGRESS line.
+**Why**: The engine determines which tasks to create and update — you execute them mechanically.
 
 ---
 
@@ -63,18 +58,18 @@ python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json
 
 If `extensions:` was provided, pass `--extensions <path>`. Otherwise, auto-discovery checks for installed extensions at `.claude/extensions/<skill-name>.yml` (project-local) then `~/.claude/extensions/<skill-name>.yml` (user-global).
 
-Read the output from stdout. The first line is `PROGRESS:{json}` — apply Rule 2 above. The remaining lines are the step instruction.
+Read the output from stdout. Apply Rule 2 for any task operation lines before the step instruction.
 
 ### Step 2: Orchestrator Loop
 
-1. **Read the output** — first line is PROGRESS (apply Rule 2), rest is the step instruction starting with `[Step: <name>]`
+1. **Read the output** — apply Rule 2 for task operations, then read the step instruction starting with `[Step: <name>]`
 2. **Do what the instruction says** — invoke a skill, spawn an agent, ask the user, display a message, etc.
 3. **Write your result** to a unique temp file as JSON: `{"status": "success", "result": <output>}`
 4. **Call parse_orders.py again** with the result (apply Rule 1 for description):
    ```bash
    python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' --result-file <temp-file>
    ```
-5. **Read the output** — apply Rule 2 for the PROGRESS line, then execute the next step instruction
+5. **Read the output** — apply Rule 2 for task operations, then execute the next step instruction
 6. **Repeat** until terminal
 
 ### Step 3: Terminal Instructions
