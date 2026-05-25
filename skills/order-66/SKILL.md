@@ -1,10 +1,13 @@
 ---
 name: order-66
 description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-inspired YAML pipeline definitions and issues plain English instructions to the orchestrator. All control flow is deterministic Python — the orchestrator just does what it's told."
-argument-hint: "pipeline: <path> [vars: {JSON}] [extensions: <path>]"
+argument-hint: "pipeline: <name> [vars: {JSON}]"
 model: claude-opus-4-6
 allowed-tools:
-  - "Bash(python3*)"
+  - "mcp__order-66__start_pipeline"
+  - "mcp__order-66__execute_step"
+  - "mcp__order-66__list_pipelines"
+  - "mcp__order-66__get_status"
   - Read
   - Write
   - Agent
@@ -19,92 +22,62 @@ Data-driven pipeline engine. All control flow is deterministic Python — you ca
 
 ## CRITICAL — Two Rules You Must Follow
 
-### Rule 1: Bash Description
+### Rule 1: Task Operations
 
-EVERY call to `parse_orders.py` MUST include a `description` parameter on the Bash tool. Never call it without one.
+Output from the MCP tools may contain a `task_ops` array in the JSON response.
 
-- **Initial call** (no previous step): `description: "Initialize pipeline"`
-- **Subsequent calls**: `description: "Execute: <step name>"` where `<step name>` comes from the `[Step: ...]` prefix in the previous instruction
-
-**Why**: Without a description, the user sees a long `python3 /path/to/parse_orders.py ...` command that tells them nothing about what's happening. The description shows them which pipeline step is running at a glance.
-
-### Rule 2: Task Operations
-
-Output from `parse_orders.py` may contain task operations (TaskCreate/TaskUpdate lines) before the step instruction, separated by a blank line.
-
-1. Execute each TaskCreate/TaskUpdate line in order, exactly as written
-2. For each TaskCreate, include the returned task ID in your result as `"task_ids": {"<subject>": "<id>", ...}`
-3. For TaskCreate with `set_in_progress=true`, immediately set the new task to in_progress with the given activeForm
-4. After all task operations, execute the step instruction
+1. Execute each task operation in order, exactly as written
+2. For `"op": "create"`, call TaskCreate with the given subject and return the task ID in your next result as `"task_ids": {"<subject>": "<id>", ...}`
+3. For `"op": "create"` with `set_in_progress: true`, immediately set the new task to in_progress with the given `activeForm`
+4. For `"op": "update"`, call TaskUpdate with the given `taskId`, `status`, and optional `activeForm`
+5. After all task operations, execute the step instruction
 
 **Why**: The engine determines which tasks to create and update — you execute them mechanically.
+
+### Rule 2: Never Read Pipeline YAMLs
+
+Pipeline definitions are hosted inside the MCP server. Do NOT attempt to read, interpret, or reference pipeline YAML files directly. Only interact with pipelines through the MCP tools.
 
 ---
 
 ## Input
 
 Parse the skill argument for:
-- `pipeline:` — path to the pipeline YAML file
+- `pipeline:` — pipeline name (e.g. `moff-create`, `code-review`)
 - `vars:` — (optional) JSON object of run variables
-- `extensions:` — (optional) path to an extension YAML file (overrides auto-discovery)
 
 ## Execution
 
-### Step 1: Call parse_orders.py
+### Step 1: Start the Pipeline
 
-```bash
-python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' [--extensions <path>]
+Call the MCP tool to start a new pipeline:
+
+```
+mcp__order-66__start_pipeline(name="<pipeline-name>", run_vars="<json>", cwd="<working-directory>")
 ```
 
-If `extensions:` was provided, pass `--extensions <path>`. Otherwise, auto-discovery checks for installed extensions at `.claude/extensions/<skill-name>.yml` (project-local) then `~/.claude/extensions/<skill-name>.yml` (user-global).
+- `name`: The pipeline name from the skill argument
+- `run_vars`: JSON string of run variables (default `"{}"`)
+- `cwd`: Current working directory for bash command execution (optional)
 
-Read the output from stdout. Apply Rule 2 for any task operation lines before the step instruction.
+Parse the JSON response. Apply Rule 1 for any `task_ops` in the response.
 
 ### Step 2: Orchestrator Loop
 
-1. **Read the output** — apply Rule 2 for task operations, then read the step instruction starting with `[Step: <name>]`
+1. **Read the response** — apply Rule 1 for task operations, then read the `instruction` field
 2. **Do what the instruction says** — invoke a skill, spawn an agent, ask the user, display a message, etc.
-3. **Write your result** to a unique temp file as JSON: `{"status": "success", "result": <output>}`
-4. **Call parse_orders.py again** with the result (apply Rule 1 for description):
-   ```bash
-   python3 .claude/skills/order-66/scripts/parse_orders.py <pipeline> --vars '<json>' --result-file <temp-file>
+3. **Call execute_step** with your result:
    ```
-5. **Read the output** — apply Rule 2 for task operations, then execute the next step instruction
-6. **Repeat** until terminal
+   mcp__order-66__execute_step(pipeline_id="<id>", previous_result="<json>")
+   ```
+   Where `previous_result` is a JSON string: `{"status": "success", "result": <output>}` or `{"status": "failure", "error": "<what went wrong>"}`
+4. **Read the response** — apply Rule 1 for task operations, then execute the next step instruction
+5. **Repeat** until terminal
 
 ### Step 3: Terminal Instructions
 
-When the instruction says the pipeline is complete, errored, or needs to exit for a restart — follow those instructions and stop the loop.
+When the response `type` is `complete`, `error`, or the instruction says to exit — follow those instructions and stop the loop.
 
 ## Extensions
 
-Extensions modify a base pipeline without forking it. They are YAML files with three optional keys:
-
-- `pre_skill_steps` — steps prepended to the pipeline
-- `extensions` — step-level modifications (skip, override, inject pre/post steps)
-- `post_skill_steps` — steps appended to the pipeline
-
-### Auto-Discovery
-
-Before every run, Order 66 checks for an installed extension:
-1. `.claude/extensions/<skill-name>.yml` (project-local)
-2. `~/.claude/extensions/<skill-name>.yml` (user-global)
-
-Use `/bad-batch` to manage extension installation.
-
-### Extension Entry Format
-
-```yaml
-extensions:
-  - extend: "Step Name"       # case-insensitive match
-    step:
-      skip: true              # replace step with skip message
-      overrides:              # deep-merge onto step (mutually exclusive with skip)
-        retries: 6
-    pre_steps:                # inject before target step
-      - name: "Setup"
-        bash: {command: "setup.sh"}
-    post_steps:               # inject after target step
-      - name: "Cleanup"
-        bash: {command: "cleanup.sh"}
-```
+Extensions modify a base pipeline without forking it. They are auto-discovered from `pipelines/` and `extensions/` directories. Use `/bad-batch` to manage extensions.

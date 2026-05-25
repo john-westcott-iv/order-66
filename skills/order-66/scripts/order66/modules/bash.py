@@ -25,7 +25,7 @@ class BashModule(BaseModule):
             errors.append("bash module requires 'command' parameter")
         return errors
 
-    def execute_internal(self, step, params, resolver):
+    def execute_internal(self, step, params, resolver, cwd=None):
         command = resolver.resolve(params.get("command", ""))
         try:
             result = subprocess.run(
@@ -34,6 +34,7 @@ class BashModule(BaseModule):
                 capture_output=True,
                 text=True,
                 timeout=3600,
+                cwd=cwd,
             )
             stdout = result.stdout.strip()
             try:

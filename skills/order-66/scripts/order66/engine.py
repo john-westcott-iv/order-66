@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import secrets
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,11 +26,15 @@ class PipelineEngine:
         pipeline_path: str,
         run_vars: dict | None = None,
         extension_path: str | None = None,
+        cwd: str | None = None,
+        unique_id: bool = False,
     ):
         self.pipeline_path = pipeline_path
         self.run_vars = run_vars or {}
         self.pipeline = self._load_pipeline(pipeline_path)
         self.extension_warnings = []
+        self._extension_path_str = extension_path or ""
+        self.cwd = cwd
 
         ext_path = extension_path or discover_extension(pipeline_path)
         if ext_path:
@@ -42,6 +47,9 @@ class PipelineEngine:
             )
         else:
             state_hash = compute_state_hash(pipeline_path, self.run_vars)
+
+        if unique_id:
+            state_hash = state_hash + "_" + secrets.token_hex(4)
 
         self.state_file = STATE_DIR / f"{state_hash}.state.json"
         self._pending_task_ops: list[dict] = []
@@ -147,6 +155,11 @@ class PipelineEngine:
             status="running",
             created_at=now,
             updated_at=now,
+            _pipeline_name=Path(self.pipeline_path).stem,
+            _pipeline_path=str(Path(self.pipeline_path).resolve()),
+            _run_vars=self.run_vars,
+            _extension_path=self._extension_path_str,
+            _cwd=self.cwd or "",
         )
         self._save_state(state)
         return state
@@ -156,7 +169,7 @@ class PipelineEngine:
         params = step[module_name]
         if not isinstance(params, dict):
             params = {}
-        return module.execute_internal(step, params, resolver)
+        return module.execute_internal(step, params, resolver, cwd=self.cwd)
 
     def execute(self, result: dict | None = None) -> dict:
         """Smart entry point — auto-detects init vs resume vs fresh start."""

@@ -5,18 +5,21 @@ pipeline:
   name: Moff - Create Pipeline
   description: Interactive pipeline YAML builder for Order 66
 
-vars:
-  order66_skill_path: skills/order-66
+vars: {}
 
 steps:
   # ============================================================
   # Step 1: Load module schema for reference
   # ============================================================
   - name: Load schema
-    bash:
-      command: >-
-        cd {{ order66_skill_path }}/scripts &&
-        python3 -m order66.inquisitor --schema
+    mcp_tool:
+      server: order-66
+      tool: get_schema
+      response:
+        modules: "object - module definitions with required params and default targets"
+        containers: "list - container types (block, parallel)"
+        modifiers: "list - step modifiers (when, loop, register, etc.)"
+        targets: "list - valid target values"
     register: schema
 
   # ============================================================
@@ -40,7 +43,7 @@ steps:
         python3 -c "
         import os, json;
         skill='{{ pipeline_meta.skill_name }}';
-        path=f'skills/{skill}/assets/default-pipeline.yml';
+        path=f'pipelines/{skill}.yml';
         print(json.dumps({'output_path': path, 'exists': os.path.exists(path)}))
         "
     register: path_info
@@ -134,11 +137,14 @@ steps:
     register: assembled
 
   - name: Validate pipeline
-    bash:
-      command: >-
-        echo '{{ assembled.yaml_content }}' > /tmp/moff-draft-pipeline.yml &&
-        cd {{ order66_skill_path }}/scripts &&
-        python3 -m order66.inquisitor /tmp/moff-draft-pipeline.yml --strict --json
+    mcp_tool:
+      server: order-66
+      tool: validate_pipeline
+      args:
+        pipeline_content: "{{ assembled.yaml_content }}"
+        strict: "true"
+      response:
+        findings: "list - validation findings with level, message, step"
     register: validation
 
   - name: Check validation
@@ -222,24 +228,17 @@ steps:
 
         {{ pipeline_meta.description }}
 
-        ## CRITICAL: Pipeline Execution
+        ## CRITICAL: Order 66 Dependency
 
-        **MUST** invoke the order-66 skill with the pipeline arguments shown below.
-
-        **DO NOT** manually read pipeline YAML files or execute steps yourself.
+        If Order 66 is not installed or its MCP tools are unavailable, this is a
+        **CRITICAL** error. Tell the user immediately and stop — do not attempt to proceed.
 
         ## Execution
 
-        First, verify that the order-66 skill is available. If it is not installed, display this error and stop:
+        Invoke Order 66:
 
         ```
-        Error: Order 66 skill not found. This skill requires the order-66 skill to be installed.
-        ```
-
-        Then invoke Order 66:
-
-        ```
-        Skill(order-66, "pipeline: {{ custom_path.output_path | default(path_info.output_path) }}")
+        Skill(order-66, "pipeline: {{ pipeline_meta.skill_name }}")
         ```
       response:
         written: "boolean - whether SKILL.md was written"
@@ -252,4 +251,5 @@ steps:
         - Pipeline: {{ custom_path.output_path | default(path_info.output_path) }}
         - SKILL.md: skills/{{ pipeline_meta.skill_name }}/SKILL.md
 
+        The pipeline will be auto-discovered by Order 66.
         The skill is now invocable as /{{ pipeline_meta.skill_name }}.

@@ -32,7 +32,7 @@ class BaseModule:
         """Generate plain English instructions for the orchestrator agent."""
         raise NotImplementedError
 
-    def execute_internal(self, step: dict, params: dict, resolver) -> dict | None:
+    def execute_internal(self, step: dict, params: dict, resolver, cwd: str | None = None) -> dict | None:
         """Execute internally when target is 'orders'. Return result dict, or None if not supported."""
         return None
 

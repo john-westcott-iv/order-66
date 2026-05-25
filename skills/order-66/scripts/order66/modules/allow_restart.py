@@ -12,5 +12,5 @@ class AllowRestartModule(BaseModule):
         message = resolver.resolve(params.get("message", ""))
         return f"Display this message to the user and then exit:\n\n{message}"
 
-    def execute_internal(self, step, params, resolver):
+    def execute_internal(self, step, params, resolver, cwd=None):
         return {"status": "restart", "message": resolver.resolve(params.get("message", ""))}

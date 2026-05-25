@@ -5,6 +5,7 @@ from order66.engine import PipelineEngine
 from order66.modules import MODULE_REGISTRY
 from order66.modules.bash import BashModule
 from order66.modules.evaluate import EvaluateModule
+from order66.modules.mcp_tool import McpToolModule
 from order66.modules.message import MessageModule
 from order66.modules.prompt_user import PromptUserModule
 from order66.modules.skill import SkillModule
@@ -40,7 +41,7 @@ class TestModuleValidation:
 
 class TestModuleRegistry:
     def test_all_modules_registered(self):
-        expected = {"skill", "bash", "evaluate", "prompt_user", "message", "allow_restart"}
+        expected = {"skill", "bash", "evaluate", "prompt_user", "message", "allow_restart", "mcp_tool"}
         assert set(MODULE_REGISTRY.keys()) == expected
 
     def test_default_targets(self):
@@ -144,3 +145,57 @@ class TestBashInternalExecution:
         resolver = JinjaResolver({})
         result = module.execute_internal({}, {"command": "exit 1"}, resolver)
         assert result["status"] == "failure"
+
+
+class TestMcpToolModule:
+    def test_validation(self):
+        module = McpToolModule()
+        assert module.validate({}) == [
+            "mcp_tool module requires 'server' parameter",
+            "mcp_tool module requires 'tool' parameter",
+        ]
+        assert module.validate({"server": "order-66", "tool": "get_schema"}) == []
+
+    def test_default_target(self):
+        assert MODULE_REGISTRY["mcp_tool"].default_target == "orchestrator"
+
+    def test_basic_instructions(self):
+        module = McpToolModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {"name": "s1"}, {"server": "order-66", "tool": "get_schema"}, resolver, {}
+        )
+        assert "mcp__order-66__get_schema" in instr
+        assert "Return the tool's output" in instr
+
+    def test_instructions_with_args(self):
+        module = McpToolModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {"name": "s1"},
+            {"server": "order-66", "tool": "validate_pipeline", "args": {"pipeline_path": "/tmp/test.yml", "strict": "true"}},
+            resolver, {},
+        )
+        assert "mcp__order-66__validate_pipeline" in instr
+        assert "pipeline_path" in instr
+        assert "/tmp/test.yml" in instr
+        assert "strict" in instr
+
+    def test_instructions_with_response(self):
+        module = McpToolModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {"name": "s1"},
+            {"server": "order-66", "tool": "get_schema", "response": {"modules": "object - module defs"}},
+            resolver, {},
+        )
+        assert "Respond with JSON" in instr
+        assert "modules" in instr
+
+    def test_template_resolution(self):
+        module = McpToolModule()
+        resolver = JinjaResolver({"my_server": "custom-srv", "my_tool": "do_stuff"})
+        instr = module.agent_instructions(
+            {"name": "s1"}, {"server": "{{ my_server }}", "tool": "{{ my_tool }}"}, resolver, {}
+        )
+        assert "mcp__custom-srv__do_stuff" in instr

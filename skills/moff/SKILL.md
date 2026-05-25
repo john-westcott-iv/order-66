@@ -5,19 +5,19 @@ argument-hint: "create | validate [pipeline-path]"
 model: sonnet
 allowed-tools:
   - Skill(order-66)
+  - "mcp__order-66__get_schema"
+  - "mcp__order-66__validate_pipeline"
 ---
 
 # Moff
 
 Create and validate Order 66 pipeline YAML files. Powered by Order 66.
 
+## CRITICAL: Order 66 Dependency
+
+If Order 66 is not installed or its MCP tools are unavailable, this is a **CRITICAL** error. Tell the user immediately and stop — do not attempt to proceed.
+
 ## Execution
-
-First, verify that the order-66 skill is available. If it is not installed, display this error and stop:
-
-```
-Error: Order 66 skill not found. Moff requires the order-66 skill to be installed.
-```
 
 Parse the user's input to determine the mode, then invoke Order 66 with the appropriate pipeline.
 
@@ -26,7 +26,7 @@ Parse the user's input to determine the mode, then invoke Order 66 with the appr
 If the argument is `create` or empty:
 
 ```
-Skill(order-66, "pipeline: skills/moff/assets/create-pipeline.yml")
+Skill(order-66, "pipeline: moff-create")
 ```
 
 ### Validate Mode
@@ -34,5 +34,5 @@ Skill(order-66, "pipeline: skills/moff/assets/create-pipeline.yml")
 If the argument is `validate` (optionally followed by a path):
 
 ```
-Skill(order-66, "pipeline: skills/moff/assets/validate-pipeline.yml")
+Skill(order-66, "pipeline: moff-validate")
 ```

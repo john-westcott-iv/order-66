@@ -5,7 +5,8 @@ import json
 import re
 from pathlib import Path
 
-STATE_DIR = Path.home() / ".config" / "order-66"
+STATE_DIR = Path("/sandbox/aap-sdlc/order-66")
+STATE_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def canonicalize_value(raw: str) -> str:

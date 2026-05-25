@@ -29,6 +29,11 @@ class PipelineState:
     updated_at: str = ""
     task_ids: dict = field(default_factory=dict)
     needs_task_setup: bool = True
+    _pipeline_name: str = ""
+    _pipeline_path: str = ""
+    _run_vars: dict = field(default_factory=dict)
+    _extension_path: str = ""
+    _cwd: str = ""
 
     def get_position(self) -> Position:
         return Position(**self.position)
