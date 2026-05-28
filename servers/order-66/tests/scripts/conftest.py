@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "skills" / "order-66" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import order66  # noqa: E402, I001
 import order66.engine  # noqa: E402, I001
