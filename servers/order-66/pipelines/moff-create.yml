@@ -118,22 +118,17 @@ steps:
   # Step 5: Assemble and validate
   # ============================================================
   - name: Assemble pipeline YAML
-    evaluate:
-      prompt: >-
-        Assemble the complete Order 66 pipeline YAML from the collected data:
-
-        Pipeline:
-          name: {{ pipeline_meta.skill_name }}
-          description: {{ pipeline_meta.description }}
-
-        Variables: {{ pipeline_vars.variables }}
-
-        Steps: {{ steps_result.steps }}
-
-        Generate the complete YAML content as a string. Use proper indentation
-        (2 spaces). Include helpful comments for each phase/section.
-      response:
-        yaml_content: "string - the complete pipeline YAML file content"
+    bash:
+      command: >-
+        python3 -c '
+        import json, sys, yaml;
+        meta = json.loads(sys.argv[1]);
+        variables = json.loads(sys.argv[2]);
+        steps = json.loads(sys.argv[3]);
+        assert isinstance(steps, list) and len(steps) > 0, "steps must be a non-empty list";
+        doc = {"pipeline": {"name": meta["skill_name"], "description": meta["description"]}, "vars": variables, "steps": steps};
+        print(json.dumps({"yaml_content": yaml.dump(doc, default_flow_style=False, sort_keys=False)}))
+        ' '{{ pipeline_meta | tojson }}' '{{ pipeline_vars.variables | tojson }}' '{{ steps_result.steps | tojson }}'
     register: assembled
 
   - name: Validate pipeline

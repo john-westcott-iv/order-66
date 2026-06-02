@@ -301,6 +301,41 @@ class TestExtensionConflicts:
                 order66_server.start_pipeline("ext-test")
 
 
+class TestNearMissDiscovery:
+    def test_near_miss_reported(self, tmp_path, bundled_dir):
+        scan_dir = tmp_path / "my-skill" / "pipelines"
+        scan_dir.mkdir(parents=True)
+        bad_pipeline = {"vars": {}, "steps": [{"name": "s1", "message": {"text": "hi"}}]}
+        with open(scan_dir / "my-skill.yml", "w") as f:
+            yaml.dump(bad_pipeline, f)
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path]):
+            with pytest.raises(FileNotFoundError, match="candidate file"):
+                order66_server.start_pipeline("my-skill")
+
+    def test_near_miss_includes_reason(self, tmp_path, bundled_dir):
+        scan_dir = tmp_path / "broken" / "pipelines"
+        scan_dir.mkdir(parents=True)
+        bad = {"vars": {}, "steps": [{"name": "s1", "message": {"text": "hi"}}]}
+        with open(scan_dir / "broken.yml", "w") as f:
+            yaml.dump(bad, f)
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path]):
+            with pytest.raises(FileNotFoundError, match="'pipeline' top-level key"):
+                order66_server.start_pipeline("broken")
+
+    def test_valid_pipeline_not_near_miss(self, tmp_path, bundled_dir):
+        scan_dir = tmp_path / "good" / "pipelines"
+        scan_dir.mkdir(parents=True)
+        good = _simple_pipeline("Good")
+        _write_pipeline(scan_dir, "good", good)
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path]):
+            raw = order66_server.start_pipeline("good")
+            out = json.loads(raw)
+            assert out["type"] == "setup"
+
+
 class TestCwdPropagation:
     def test_cwd_passed_to_engine(self, bundled_dir, tmp_path):
         pipeline = {

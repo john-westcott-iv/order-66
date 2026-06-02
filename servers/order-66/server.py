@@ -22,27 +22,43 @@ SCAN_ROOTS = [Path.home() / ".claude", Path("/sandbox")]
 STATE_DIR = Path("/sandbox/aap-sdlc/order-66")
 
 
-def _is_pipeline_yaml(path: Path) -> bool:
-    """Quick structural check — has pipeline.name and steps."""
+def _check_pipeline_yaml(path: Path) -> tuple[bool, str | None]:
+    """Check if a file is a valid, discoverable pipeline YAML.
+
+    Returns (True, None) if valid.
+    Returns (False, reason) if it has steps but fails structural check (near-miss).
+    Returns (False, None) if it's not pipeline-like at all.
+    """
     try:
         with open(path) as f:
             data = yaml.safe_load(f)
-        return (
-            isinstance(data, dict)
-            and isinstance(data.get("pipeline"), dict)
-            and "steps" in data
-        )
     except Exception:
-        return False
+        return False, None
+    if not isinstance(data, dict):
+        return False, None
+    if "steps" not in data:
+        return False, None
+    pipeline_val = data.get("pipeline")
+    if pipeline_val is None:
+        return False, "missing required 'pipeline' top-level key"
+    if not isinstance(pipeline_val, dict):
+        return False, "'pipeline' value is not a mapping"
+    return True, None
 
 
-def _discover() -> tuple[dict[str, Path], dict[str, list[Path]], dict[str, list[Path]]]:
+def _discover() -> tuple[
+    dict[str, Path],
+    dict[str, list[Path]],
+    dict[str, list[Path]],
+    dict[str, list[tuple[Path, str]]],
+]:
     """Scan all pipeline/extension sources. Called on every start_pipeline.
 
-    Returns (resolved_pipelines, extensions, pipeline_conflicts).
+    Returns (resolved_pipelines, extensions, pipeline_conflicts, near_misses).
     """
     pipelines: dict[str, list[Path]] = {}
     extensions: dict[str, list[Path]] = {}
+    near_misses: dict[str, list[tuple[Path, str]]] = {}
 
     for yml in BUNDLED_PIPELINES.glob("*.yml"):
         pipelines[yml.stem] = [yml]
@@ -51,11 +67,19 @@ def _discover() -> tuple[dict[str, Path], dict[str, list[Path]], dict[str, list[
         if not root.exists():
             continue
         for yml in root.rglob("pipelines/*.yml"):
-            if not yml.is_relative_to(BUNDLED_PIPELINES) and _is_pipeline_yaml(yml):
+            if yml.is_relative_to(BUNDLED_PIPELINES):
+                continue
+            valid, reason = _check_pipeline_yaml(yml)
+            if valid:
                 pipelines.setdefault(yml.stem, []).append(yml)
+            elif reason:
+                near_misses.setdefault(yml.stem, []).append((yml, reason))
         for yml in root.rglob("pipelines/*.yaml"):
-            if _is_pipeline_yaml(yml):
+            valid, reason = _check_pipeline_yaml(yml)
+            if valid:
                 pipelines.setdefault(yml.stem, []).append(yml)
+            elif reason:
+                near_misses.setdefault(yml.stem, []).append((yml, reason))
         for yml in root.rglob("extensions/*.yml"):
             extensions.setdefault(yml.stem, []).append(yml)
         for yml in root.rglob("extensions/*.yaml"):
@@ -71,11 +95,14 @@ def _discover() -> tuple[dict[str, Path], dict[str, list[Path]], dict[str, list[
         else:
             conflicts[name] = paths
 
-    return resolved, extensions, conflicts
+    return resolved, extensions, conflicts, near_misses
 
 
 def _resolve_pipeline(
-    name: str, pipelines: dict[str, Path], conflicts: dict[str, list[Path]]
+    name: str,
+    pipelines: dict[str, Path],
+    conflicts: dict[str, list[Path]],
+    near_misses: dict[str, list[tuple[Path, str]]] | None = None,
 ) -> Path:
     """Resolve pipeline name to YAML path."""
     if name in conflicts:
@@ -86,6 +113,15 @@ def _resolve_pipeline(
         )
     path = pipelines.get(name)
     if not path:
+        if near_misses and name in near_misses:
+            details = "; ".join(
+                f"{p} ({reason})" for p, reason in near_misses[name]
+            )
+            raise FileNotFoundError(
+                f"Pipeline '{name}' not found. "
+                f"Found {len(near_misses[name])} candidate file(s) "
+                f"that could not be loaded: {details}"
+            )
         raise FileNotFoundError(f"Pipeline '{name}' not found")
     return path
 
@@ -144,8 +180,8 @@ def start_pipeline(name: str, run_vars: str = "{}", cwd: str = "") -> str:
         run_vars: JSON string of run variables.
         cwd: Working directory for bash command execution.
     """
-    pipelines, extensions, conflicts = _discover()
-    path = _resolve_pipeline(name, pipelines, conflicts)
+    pipelines, extensions, conflicts, near_misses = _discover()
+    path = _resolve_pipeline(name, pipelines, conflicts, near_misses)
     ext_path = _resolve_extension(name, extensions)
     parsed_vars = json.loads(run_vars)
     work_dir = cwd or None

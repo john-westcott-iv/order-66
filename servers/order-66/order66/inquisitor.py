@@ -51,6 +51,21 @@ def validate_pipeline(pipeline_path: str, strict: bool = False) -> list[dict]:
         findings.append({"level": "error", "message": "'steps' must be a list"})
         return findings
 
+    pipeline_meta = data.get("pipeline")
+    if pipeline_meta is None:
+        findings.append({
+            "level": "error",
+            "message": (
+                "Pipeline must contain a 'pipeline' key with at least a 'name' field. "
+                "Without it, the pipeline will not be discoverable by Order 66."
+            ),
+        })
+    elif not isinstance(pipeline_meta, dict):
+        findings.append({
+            "level": "error",
+            "message": "'pipeline' must be a mapping (e.g., pipeline: {name: my-pipeline})",
+        })
+
     pipeline_vars = set(data.get("vars", {}).keys())
     pipeline_vars.add("chain_code")
     pipeline_vars.add("item")

@@ -14,6 +14,7 @@ def _write_yaml(tmp_path, data):
 class TestInquisitorBasics:
     def test_valid_pipeline(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {"x": 1},
             "steps": [
                 {"name": "Step 1", "skill": {"name": "test-skill"}, "register": "r1"},
@@ -30,7 +31,7 @@ class TestInquisitorBasics:
         assert "not found" in findings[0]["message"]
 
     def test_missing_steps_key(self, tmp_path):
-        path = _write_yaml(tmp_path, {"vars": {"x": 1}})
+        path = _write_yaml(tmp_path, {"pipeline": {"name": "test"}, "vars": {"x": 1}})
         findings = validate_pipeline(path)
         assert any("'steps' key" in f["message"] for f in findings)
 
@@ -45,6 +46,7 @@ class TestInquisitorBasics:
 class TestModuleValidation:
     def test_no_module_key(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{"name": "Bad step", "register": "r"}],
         })
@@ -54,6 +56,7 @@ class TestModuleValidation:
 
     def test_skill_missing_name(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{"name": "Bad skill", "skill": {"notname": "oops"}}],
         })
@@ -63,6 +66,7 @@ class TestModuleValidation:
 
     def test_bash_missing_command(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{"name": "Bad bash", "bash": {"nocommand": "oops"}}],
         })
@@ -74,6 +78,7 @@ class TestModuleValidation:
 class TestTargetValidation:
     def test_invalid_target(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{"name": "Bad target", "skill": {"name": "t"}, "target": "invalid"}],
         })
@@ -83,6 +88,7 @@ class TestTargetValidation:
 
     def test_valid_targets(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [
                 {"name": "s1", "skill": {"name": "t"}, "target": "orchestrator"},
@@ -99,6 +105,7 @@ class TestTargetValidation:
 class TestGotoValidation:
     def test_valid_goto(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [
                 {"name": "Target", "skill": {"name": "t"}, "register": "r"},
@@ -111,6 +118,7 @@ class TestGotoValidation:
 
     def test_invalid_goto(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{"name": "Jump", "goto": "Nonexistent"}],
         })
@@ -122,6 +130,7 @@ class TestGotoValidation:
 class TestRetryValidation:
     def test_retries_without_until_warns(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{"name": "Retry", "skill": {"name": "t"}, "retries": 3}],
         })
@@ -131,6 +140,7 @@ class TestRetryValidation:
 
     def test_invalid_on_exhausted(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{
                 "name": "Retry", "skill": {"name": "t"},
@@ -146,6 +156,7 @@ class TestRetryValidation:
 class TestBlockValidation:
     def test_valid_block(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{
                 "block": [{"name": "b1", "skill": {"name": "t"}}],
@@ -161,6 +172,7 @@ class TestBlockValidation:
 class TestDuplicateNames:
     def test_duplicate_name_errors(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [
                 {"name": "Dupe", "message": {"text": "a"}},
@@ -175,6 +187,7 @@ class TestDuplicateNames:
 class TestStrictMode:
     def test_undefined_var_reference(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [
                 {"name": "s1", "skill": {"name": "t"}, "when": "{{ undefined_var.x }}"},
@@ -186,6 +199,7 @@ class TestStrictMode:
 
     def test_defined_var_no_warning(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [
                 {"name": "s1", "skill": {"name": "t"}, "register": "r1"},
@@ -225,6 +239,7 @@ class TestSchema:
 class TestGotoCycleDetection:
     def test_unguarded_goto_cycle_warns(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [
                 {"name": "A", "skill": {"name": "t"}, "register": "r"},
@@ -237,6 +252,7 @@ class TestGotoCycleDetection:
 
     def test_guarded_goto_cycle_info(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [
                 {"name": "A", "skill": {"name": "t"}, "register": "r"},
@@ -252,6 +268,7 @@ class TestGotoCycleDetection:
 class TestStaleUntilDetection:
     def test_stale_until_warns(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{
                 "name": "Fix",
@@ -267,6 +284,7 @@ class TestStaleUntilDetection:
 
     def test_self_registered_until_no_warn(self, tmp_path):
         path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
             "vars": {},
             "steps": [{
                 "name": "Retry",
@@ -279,3 +297,34 @@ class TestStaleUntilDetection:
         findings = validate_pipeline(path)
         warnings = [f for f in findings if f["level"] == "warning"]
         assert not any("may never change" in w["message"] for w in warnings)
+
+
+class TestPipelineKeyValidation:
+    def test_missing_pipeline_key_errors(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "vars": {},
+            "steps": [{"name": "s1", "message": {"text": "hi"}}],
+        })
+        findings = validate_pipeline(path)
+        errors = [f for f in findings if f["level"] == "error"]
+        assert any("'pipeline' key" in e["message"] for e in errors)
+
+    def test_pipeline_key_not_dict_errors(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "pipeline": "not-a-dict",
+            "vars": {},
+            "steps": [{"name": "s1", "message": {"text": "hi"}}],
+        })
+        findings = validate_pipeline(path)
+        errors = [f for f in findings if f["level"] == "error"]
+        assert any("must be a mapping" in e["message"] for e in errors)
+
+    def test_pipeline_key_present_no_error(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
+            "vars": {},
+            "steps": [{"name": "s1", "message": {"text": "hi"}}],
+        })
+        findings = validate_pipeline(path)
+        errors = [f for f in findings if f["level"] == "error"]
+        assert len(errors) == 0
