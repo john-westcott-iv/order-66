@@ -10,6 +10,7 @@ allowed-tools:
   - "mcp__order-66__get_status"
   - Read
   - Write
+  - "Bash(mkdir *)"
   - Agent
   - Skill
   - TaskCreate
