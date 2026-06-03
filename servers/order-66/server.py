@@ -172,6 +172,49 @@ def _format(pipeline_id: str, output: dict) -> str:
 
 
 @mcp.tool()
+def list_available_pipelines() -> str:
+    """List pipeline definitions available to start.
+
+    Scans bundled pipelines and all configured search roots for YAML
+    definitions.  Returns resolved pipelines, conflicts (same name in
+    multiple locations), and near-misses (files that look like pipelines
+    but failed validation).
+    """
+    resolved, extensions, conflicts, near_misses = _discover()
+
+    pipelines_out: dict = {}
+    for name, path in sorted(resolved.items()):
+        entry: dict = {"path": str(path), "has_extension": name in extensions}
+        try:
+            with open(path) as f:
+                data = yaml.safe_load(f)
+            pipeline_meta = data.get("pipeline", {})
+            if isinstance(pipeline_meta, dict):
+                desc = pipeline_meta.get("description")
+                if desc:
+                    entry["description"] = desc
+                display_name = pipeline_meta.get("name")
+                if display_name:
+                    entry["display_name"] = display_name
+        except Exception:
+            pass
+        pipelines_out[name] = entry
+
+    result: dict = {"pipelines": pipelines_out}
+    if conflicts:
+        result["conflicts"] = {
+            name: [str(p) for p in paths]
+            for name, paths in sorted(conflicts.items())
+        }
+    if near_misses:
+        result["near_misses"] = {
+            name: [{"path": str(p), "reason": reason} for p, reason in entries]
+            for name, entries in sorted(near_misses.items())
+        }
+    return json.dumps(result, indent=2)
+
+
+@mcp.tool()
 def start_pipeline(name: str, run_vars: str = "{}", cwd: str = "") -> str:
     """Start a new pipeline. Always creates a fresh instance.
 

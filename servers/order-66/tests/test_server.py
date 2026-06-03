@@ -336,6 +336,96 @@ class TestNearMissDiscovery:
             assert out["type"] == "setup"
 
 
+class TestListAvailablePipelines:
+    def test_empty(self):
+        raw = order66_server.list_available_pipelines()
+        out = json.loads(raw)
+        assert out["pipelines"] == {}
+        assert "conflicts" not in out
+        assert "near_misses" not in out
+
+    def test_lists_bundled(self, bundled_dir):
+        _write_pipeline(bundled_dir, "alpha", _simple_pipeline("Alpha"))
+        _write_pipeline(bundled_dir, "beta", _simple_pipeline("Beta"))
+
+        raw = order66_server.list_available_pipelines()
+        out = json.loads(raw)
+        assert "alpha" in out["pipelines"]
+        assert "beta" in out["pipelines"]
+        assert out["pipelines"]["alpha"]["path"].endswith("alpha.yml")
+
+    def test_includes_description(self, bundled_dir):
+        pipeline = _simple_pipeline("Described")
+        pipeline["pipeline"]["description"] = "A pipeline that does things"
+        _write_pipeline(bundled_dir, "described", pipeline)
+
+        raw = order66_server.list_available_pipelines()
+        out = json.loads(raw)
+        assert out["pipelines"]["described"]["description"] == "A pipeline that does things"
+        assert out["pipelines"]["described"]["display_name"] == "Described"
+
+    def test_missing_description_omitted(self, bundled_dir):
+        _write_pipeline(bundled_dir, "nodesc", _simple_pipeline("NoDesc"))
+
+        raw = order66_server.list_available_pipelines()
+        out = json.loads(raw)
+        assert "description" not in out["pipelines"]["nodesc"]
+        assert out["pipelines"]["nodesc"]["display_name"] == "NoDesc"
+
+    def test_lists_scanned(self, tmp_path, bundled_dir):
+        scan_dir = tmp_path / "skill" / "pipelines"
+        scan_dir.mkdir(parents=True)
+        _write_pipeline(scan_dir, "scanned", _simple_pipeline("Scanned"))
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path]):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert "scanned" in out["pipelines"]
+
+    def test_reports_conflicts(self, tmp_path, bundled_dir):
+        scan_a = tmp_path / "plug-a" / "pipelines"
+        scan_a.mkdir(parents=True)
+        scan_b = tmp_path / "plug-b" / "pipelines"
+        scan_b.mkdir(parents=True)
+        _write_pipeline(scan_a, "dup", _simple_pipeline("Dup"))
+        _write_pipeline(scan_b, "dup", _simple_pipeline("Dup"))
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path]):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert "dup" not in out["pipelines"]
+            assert "dup" in out["conflicts"]
+            assert len(out["conflicts"]["dup"]) == 2
+
+    def test_reports_near_misses(self, tmp_path, bundled_dir):
+        scan_dir = tmp_path / "broken" / "pipelines"
+        scan_dir.mkdir(parents=True)
+        bad = {"vars": {}, "steps": [{"name": "s1", "message": {"text": "hi"}}]}
+        with open(scan_dir / "broken.yml", "w") as f:
+            yaml.dump(bad, f)
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path]):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert "broken" not in out["pipelines"]
+            assert "broken" in out["near_misses"]
+            assert "reason" in out["near_misses"]["broken"][0]
+
+    def test_has_extension_flag(self, tmp_path, bundled_dir):
+        _write_pipeline(bundled_dir, "with-ext", _simple_pipeline("WithExt"))
+
+        ext_dir = tmp_path / "plug" / "extensions"
+        ext_dir.mkdir(parents=True)
+        ext_data = {"extension": {"name": "with-ext"}, "steps_append": []}
+        with open(ext_dir / "with-ext.yml", "w") as f:
+            yaml.dump(ext_data, f)
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path]):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert out["pipelines"]["with-ext"]["has_extension"] is True
+
+
 class TestCwdPropagation:
     def test_cwd_passed_to_engine(self, bundled_dir, tmp_path):
         pipeline = {
