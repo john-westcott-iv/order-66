@@ -8,6 +8,7 @@ from order66.modules.evaluate import EvaluateModule
 from order66.modules.mcp_tool import McpToolModule
 from order66.modules.message import MessageModule
 from order66.modules.prompt_user import PromptUserModule
+from order66.modules.negotiations import NegotiationsModule
 from order66.modules.skill import SkillModule
 from order66.resolver import JinjaResolver
 
@@ -41,7 +42,7 @@ class TestModuleValidation:
 
 class TestModuleRegistry:
     def test_all_modules_registered(self):
-        expected = {"skill", "bash", "evaluate", "prompt_user", "message", "allow_restart", "mcp_tool"}
+        expected = {"skill", "bash", "evaluate", "prompt_user", "message", "allow_restart", "mcp_tool", "negotiations"}
         assert set(MODULE_REGISTRY.keys()) == expected
 
     def test_default_targets(self):
@@ -51,6 +52,7 @@ class TestModuleRegistry:
         assert MODULE_REGISTRY["prompt_user"].default_target == "user"
         assert MODULE_REGISTRY["message"].default_target == "user"
         assert MODULE_REGISTRY["allow_restart"].default_target == "orders"
+        assert MODULE_REGISTRY["negotiations"].default_target == "user"
 
 
 class TestAgentInstructions:
@@ -199,3 +201,146 @@ class TestMcpToolModule:
             {"name": "s1"}, {"server": "{{ my_server }}", "tool": "{{ my_tool }}"}, resolver, {}
         )
         assert "mcp__custom-srv__do_stuff" in instr
+
+
+class TestNegotiationsValidation:
+    def test_requires_system_and_goal(self):
+        module = NegotiationsModule()
+        errors = module.validate({})
+        assert any("system" in e for e in errors)
+        assert any("goal" in e for e in errors)
+
+    def test_requires_goal(self):
+        module = NegotiationsModule()
+        errors = module.validate({"system": "advisor"})
+        assert any("goal" in e for e in errors)
+        assert not any("system" in e for e in errors)
+
+    def test_valid_minimal(self):
+        module = NegotiationsModule()
+        assert module.validate({"system": "advisor", "goal": "decide"}) == []
+
+    def test_valid_full(self):
+        module = NegotiationsModule()
+        errors = module.validate({
+            "system": "advisor",
+            "goal": "decide",
+            "response": {"strategy": "string"},
+            "max_turns": 10,
+            "decay": False,
+        })
+        assert errors == []
+
+    def test_invalid_max_turns_string(self):
+        module = NegotiationsModule()
+        errors = module.validate({"system": "x", "goal": "y", "max_turns": "abc"})
+        assert any("max_turns" in e for e in errors)
+
+    def test_invalid_max_turns_negative(self):
+        module = NegotiationsModule()
+        errors = module.validate({"system": "x", "goal": "y", "max_turns": -5})
+        assert any("negative" in e for e in errors)
+
+    def test_max_turns_false_disables(self):
+        module = NegotiationsModule()
+        errors = module.validate({"system": "x", "goal": "y", "max_turns": False})
+        assert errors == []
+
+    def test_max_turns_zero_disables(self):
+        module = NegotiationsModule()
+        errors = module.validate({"system": "x", "goal": "y", "max_turns": 0})
+        assert errors == []
+
+    def test_max_turns_true_invalid(self):
+        module = NegotiationsModule()
+        errors = module.validate({"system": "x", "goal": "y", "max_turns": True})
+        assert any("max_turns" in e for e in errors)
+
+    def test_invalid_decay(self):
+        module = NegotiationsModule()
+        errors = module.validate({"system": "x", "goal": "y", "decay": "yes"})
+        assert any("decay" in e for e in errors)
+
+    def test_invalid_response(self):
+        module = NegotiationsModule()
+        errors = module.validate({"system": "x", "goal": "y", "response": "not a dict"})
+        assert any("response" in e for e in errors)
+
+
+class TestNegotiationsInstructions:
+    def test_contains_system(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {}, {"system": "You are a security expert.", "goal": "done"}, resolver, {}
+        )
+        assert "security expert" in instr
+
+    def test_contains_goal(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {}, {"system": "advisor", "goal": "User has confirmed the deployment plan."}, resolver, {}
+        )
+        assert "confirmed the deployment plan" in instr
+
+    def test_contains_exit_conditions(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {}, {"system": "advisor", "goal": "decide"}, resolver, {}
+        )
+        assert "EXIT CONDITIONS" in instr
+        assert "user confirms" in instr.lower() or "confirmation" in instr.lower()
+
+    def test_contains_negotiations_marker(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {}, {"system": "advisor", "goal": "decide"}, resolver, {}
+        )
+        assert "NEGOTIATIONS" in instr
+
+    def test_contains_response_schema(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {},
+            {"system": "advisor", "goal": "decide", "response": {"strategy": "string", "env": "string"}},
+            resolver, {},
+        )
+        assert "strategy" in instr
+        assert "env" in instr
+        assert "Respond with JSON" in instr
+
+    def test_no_response_schema(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {}, {"system": "advisor", "goal": "decide"}, resolver, {}
+        )
+        assert "Respond with JSON" not in instr
+
+    def test_jinja_resolution(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({"role": "architect"})
+        instr = module.agent_instructions(
+            {}, {"system": "You are a {{ role }}.", "goal": "done"}, resolver, {}
+        )
+        assert "architect" in instr
+
+    def test_disabled_check_ins(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {}, {"system": "advisor", "goal": "decide", "max_turns": 0}, resolver, {}
+        )
+        assert "No periodic check-ins" in instr
+
+    def test_check_in_schedule_present(self):
+        module = NegotiationsModule()
+        resolver = JinjaResolver({})
+        instr = module.agent_instructions(
+            {}, {"system": "advisor", "goal": "decide", "max_turns": 10}, resolver, {}
+        )
+        assert "CHECK-IN SCHEDULE" in instr

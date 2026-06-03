@@ -14,6 +14,7 @@ instructions for the orchestrator.
 | `message` | `text` | `user` | Display text to the user (no response needed) |
 | `prompt_user` | `message` | `user` | Ask the user a question and wait for a response |
 | `allow_restart` | `message` | `orders` | Save state and exit; resume on next run |
+| `negotiations` | `system`, `goal` | `user` | Multi-turn conversation with the user |
 
 ## Execution Targets
 
@@ -177,3 +178,70 @@ invocation, the pipeline resumes from the step after `allow_restart`.
 
 The engine sets the pipeline status to `awaiting_restart`. On the next run, it
 detects the existing state and offers to resume or start over.
+
+## `negotiations`
+
+Multi-turn conversation with the user within a single pipeline step. Unlike
+all other modules (which are single request/response), negotiations enables an
+ongoing dialogue where the agent works toward a goal with the user.
+
+```yaml
+- name: Discuss deployment strategy
+  negotiations:
+    system: "You are helping the user decide on a deployment strategy."
+    goal: "User has confirmed a strategy and provided all required details"
+    response:
+      strategy: "string"
+      target_env: "string"
+    max_turns: 10
+    decay: true
+  register: deployment_plan
+```
+
+**Parameters:**
+
+| Param | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `system` | Yes | — | Agent persona and context for the conversation |
+| `goal` | Yes | — | What "done" looks like (used to infer when to suggest wrapping up) |
+| `response` | No | — | Schema of structured data to extract when done |
+| `max_turns` | No | `20` | Soft limit before first check-in. `0` or `false` disables |
+| `decay` | No | `true` | Halve the check-in interval after each check-in |
+
+**Exit conditions** (user always decides):
+
+1. **User says "let's move on"** — unprompted, at any time
+2. **Goal inferred** — the agent thinks the goal is met, asks the user to
+   confirm, and the user agrees
+3. **Soft limit check-in** — the check-in interval fires, the agent asks if
+   the user wants to continue, and the user says they are done
+
+The agent can suggest wrapping up but cannot decide to end the conversation.
+
+**Check-in decay** (when `decay: true`):
+
+The check-in interval halves after each check-in, with a floor of 2 turns.
+After hitting the minimum 3 times, the agent asks the user "how many turns
+before I check in again?" and resets the interval from their answer.
+
+Example with `max_turns: 20`:
+
+| Turn | Action |
+|------|--------|
+| 20 | "Are we done?" (interval becomes 10) |
+| 30 | "Are we done?" (interval becomes 5) |
+| 35 | "Are we done?" (interval becomes 3) |
+| 38 | "Are we done?" (interval becomes 2) |
+| 40 | "Are we done?" (at minimum, count=1) |
+| 42 | "Are we done?" (at minimum, count=2) |
+| 44 | "Are we done?" (at minimum, count=3) |
+| 46 | "How many turns before I check in again?" |
+
+With `decay: false`, the interval is fixed — check in every `max_turns` turns.
+
+**Engine output type:** `negotiations` (distinct from `instruction`). The
+orchestrator recognizes this type and enters a conversation loop rather than
+executing a single action.
+
+**Target:** Always `user`. The `target` modifier is ignored. For autonomous
+agent reasoning, use `evaluate` instead.

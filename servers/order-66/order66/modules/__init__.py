@@ -10,6 +10,7 @@ from order66.modules.bash import BashModule
 from order66.modules.evaluate import EvaluateModule
 from order66.modules.mcp_tool import McpToolModule
 from order66.modules.message import MessageModule
+from order66.modules.negotiations import NegotiationsModule
 from order66.modules.prompt_user import PromptUserModule
 from order66.modules.skill import SkillModule
 
@@ -22,7 +23,7 @@ def register_module(module: BaseModule) -> None:
 
 
 def _register_defaults():
-    for cls in [SkillModule, BashModule, EvaluateModule, PromptUserModule, MessageModule, AllowRestartModule, McpToolModule]:
+    for cls in [SkillModule, BashModule, EvaluateModule, PromptUserModule, MessageModule, AllowRestartModule, McpToolModule, NegotiationsModule]:
         register_module(cls())
 
 

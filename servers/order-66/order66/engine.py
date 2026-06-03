@@ -527,6 +527,8 @@ class PipelineEngine:
             self._add_in_progress_op(state, step_name)
             instruction = self._build_instruction(step, module_name, resolver)
             self._save_state(state)
+            if module_name == "negotiations":
+                return self._emit_with_task_ops(instruction, state, output_type="negotiations")
             return self._emit_with_task_ops(instruction, state)
 
         self._advance_block(state)
@@ -672,6 +674,8 @@ class PipelineEngine:
             instruction = self._build_instruction(step, module_name, resolver)
             state.set_position(pos)
             self._save_state(state)
+            if module_name == "negotiations":
+                return self._emit_with_task_ops(instruction, state, output_type="negotiations")
             return self._emit_with_task_ops(instruction, state)
 
         state.status = "complete"

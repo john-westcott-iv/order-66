@@ -153,6 +153,13 @@ def _validate_steps(steps, registered_vars, step_names, goto_targets, findings, 
                 "step": name,
             })
 
+        if module_name == "negotiations" and target and target != "user":
+            findings.append({
+                "level": "warning",
+                "message": f"{name or step_id}: negotiations module is always user-facing; target '{target}' will be ignored",
+                "step": name,
+            })
+
         register = step.get("register")
         if register:
             registered_vars.add(register)

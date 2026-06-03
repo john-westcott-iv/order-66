@@ -328,3 +328,65 @@ class TestPipelineKeyValidation:
         findings = validate_pipeline(path)
         errors = [f for f in findings if f["level"] == "error"]
         assert len(errors) == 0
+
+
+class TestNegotiationsValidation:
+    def test_valid_negotiations_step(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
+            "vars": {},
+            "steps": [{
+                "name": "discuss",
+                "negotiations": {"system": "advisor", "goal": "decide"},
+            }],
+        })
+        findings = validate_pipeline(path)
+        errors = [f for f in findings if f["level"] == "error"]
+        assert len(errors) == 0
+
+    def test_negotiations_missing_system(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
+            "vars": {},
+            "steps": [{
+                "name": "discuss",
+                "negotiations": {"goal": "decide"},
+            }],
+        })
+        findings = validate_pipeline(path)
+        errors = [f for f in findings if f["level"] == "error"]
+        assert any("system" in e["message"] for e in errors)
+
+    def test_negotiations_missing_goal(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
+            "vars": {},
+            "steps": [{
+                "name": "discuss",
+                "negotiations": {"system": "advisor"},
+            }],
+        })
+        findings = validate_pipeline(path)
+        errors = [f for f in findings if f["level"] == "error"]
+        assert any("goal" in e["message"] for e in errors)
+
+    def test_negotiations_in_schema(self):
+        schema = get_schema()
+        assert "negotiations" in schema["modules"]
+        assert schema["modules"]["negotiations"]["default_target"] == "user"
+        assert "system" in schema["modules"]["negotiations"]["required"]
+        assert "goal" in schema["modules"]["negotiations"]["required"]
+
+    def test_negotiations_non_user_target_warns(self, tmp_path):
+        path = _write_yaml(tmp_path, {
+            "pipeline": {"name": "test"},
+            "vars": {},
+            "steps": [{
+                "name": "discuss",
+                "negotiations": {"system": "advisor", "goal": "decide"},
+                "target": "orchestrator",
+            }],
+        })
+        findings = validate_pipeline(path)
+        warnings = [f for f in findings if f["level"] == "warning"]
+        assert any("always user-facing" in w["message"] for w in warnings)

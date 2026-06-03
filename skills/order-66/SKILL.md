@@ -75,6 +75,27 @@ Parse the JSON response. Apply Rule 1 for any `task_ops` in the response.
 4. **Read the response** — apply Rule 1 for task operations, then execute the next step instruction
 5. **Repeat** until terminal
 
+### Handling Negotiations Steps
+
+When the response `type` is `"negotiations"`, the step is a multi-turn conversation with the user. Do NOT treat it as a single-shot instruction.
+
+1. **Read the instruction** — it contains a system context, a goal, a response schema, check-in rules, and exit conditions.
+2. **Enter a conversation loop with the user:**
+   - Adopt the system context as your persona for this conversation
+   - Work toward the stated goal through natural dialogue
+   - Track your turn count (one turn = one user message + one assistant response)
+   - Apply the check-in rules described in the instruction (decay intervals, cadence resets)
+3. **Watch for exit conditions** (user always decides):
+   - The user says they want to move on (unprompted, at any time)
+   - You infer the goal is met — ask the user to confirm before concluding
+   - A periodic check-in fires — ask the user if they want to continue
+4. **When the user confirms the conversation is done:**
+   - If a response schema was provided, extract the structured data from the conversation
+   - Call `execute_step` with `{"status": "success", "result": <extracted data or summary>}`
+5. **Resume the normal orchestrator loop** — read the next response, apply Rule 1, continue.
+
+**Do NOT** exit negotiations without user confirmation. You may suggest wrapping up, but only the user decides.
+
 ### Step 3: Terminal Instructions
 
 When the response `type` is `complete`, `error`, or the instruction says to exit — follow those instructions and stop the loop.
