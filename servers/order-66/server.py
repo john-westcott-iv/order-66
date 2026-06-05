@@ -13,6 +13,7 @@ from order66.inquisitor import (
     validate_extension_file,
     validate_pipeline as _validate,
 )
+from order66.modules import MODULE_KEYS
 
 mcp = FastMCP("order-66")
 _engines: dict[str, PipelineEngine] = {}
@@ -358,6 +359,288 @@ def validate_pipeline(
     finally:
         if temp_path:
             Path(temp_path).unlink(missing_ok=True)
+
+
+CONTAINER_KEYS = {"block", "parallel"}
+_DETAIL_FIELDS = {
+    "bash": lambda p: p.get("command", ""),
+    "skill": lambda p: p.get("skill_name", p.get("name", "")),
+    "evaluate": lambda p: _truncate(p.get("prompt", ""), 120),
+    "prompt_user": lambda p: p.get("message", ""),
+    "message": lambda p: _truncate(p.get("text", ""), 120),
+    "negotiations": lambda p: p.get("goal", ""),
+    "mcp_tool": lambda p: f"{p.get('server', '')}:{p.get('tool', '')}",
+    "allow_restart": lambda p: p.get("message", ""),
+}
+_MODIFIER_KEYS = ("when", "register", "loop", "goto", "retries", "until",
+                   "target", "on_retries_exhausted")
+
+
+def _truncate(text: str, max_len: int) -> str:
+    text = str(text).replace("\n", " ").strip()
+    if len(text) <= max_len:
+        return text
+    return text[:max_len - 3] + "..."
+
+
+def _detect_module(step: dict) -> str | None:
+    for key in MODULE_KEYS:
+        if key in step:
+            return key
+    return None
+
+
+def _step_detail(step: dict, module_key: str | None) -> str | None:
+    if not module_key:
+        return None
+    extractor = _DETAIL_FIELDS.get(module_key)
+    if not extractor:
+        return None
+    params = step.get(module_key, {})
+    if isinstance(params, str):
+        return _truncate(params, 120)
+    if not isinstance(params, dict):
+        return None
+    return extractor(params)
+
+
+def _count_steps(steps: list) -> int:
+    count = 0
+    for step in steps:
+        if "block" in step:
+            count += _count_steps(step.get("block", []))
+            count += _count_steps(step.get("rescue", []))
+            count += _count_steps(step.get("always", []))
+        elif "parallel" in step:
+            count += _count_steps(step.get("parallel", []))
+        else:
+            count += 1
+    return count
+
+
+def _summarize_steps(steps: list) -> list[dict]:
+    result = []
+    for step in steps:
+        if "block" in step:
+            entry: dict = {
+                "name": step.get("name"),
+                "type": "block",
+                "block": _summarize_steps(step.get("block", [])),
+            }
+            if step.get("rescue"):
+                entry["rescue"] = _summarize_steps(step["rescue"])
+            if step.get("always"):
+                entry["always"] = _summarize_steps(step["always"])
+            result.append(entry)
+        elif "parallel" in step:
+            result.append({
+                "name": step.get("name"),
+                "type": "parallel",
+                "branches": _summarize_steps(step.get("parallel", [])),
+            })
+        else:
+            module = _detect_module(step)
+            entry = {
+                "name": step.get("name"),
+                "module": module,
+            }
+            detail = _step_detail(step, module)
+            if detail:
+                entry["detail"] = detail
+            modifiers = {
+                k: step[k] for k in _MODIFIER_KEYS if k in step
+            }
+            if modifiers:
+                entry["modifiers"] = modifiers
+            result.append(entry)
+    return result
+
+
+def _build_summary(
+    data: dict, name: str, path: Path, has_extension: bool,
+) -> dict:
+    pipeline_meta = data.get("pipeline", {})
+    steps = data.get("steps", [])
+    result: dict = {
+        "pipeline": {
+            "name": pipeline_meta.get("name", name),
+            "description": pipeline_meta.get("description", ""),
+            "path": str(path),
+        },
+        "vars": data.get("vars", {}),
+        "steps": _summarize_steps(steps),
+        "total_step_count": _count_steps(steps),
+        "has_extension": has_extension,
+    }
+    max_iter = pipeline_meta.get("max_iterations")
+    if max_iter is not None:
+        result["pipeline"]["max_iterations"] = max_iter
+    return result
+
+
+def _sanitize_mermaid(text: str) -> str:
+    return (
+        str(text)
+        .replace('"', "'")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("[", "&#91;")
+        .replace("]", "&#93;")
+        .replace("{", "&#123;")
+        .replace("}", "&#125;")
+        .replace("\n", " ")
+        .strip()
+    )
+
+
+def _build_mermaid(data: dict) -> str:
+    steps = data.get("steps", [])
+    lines = ["flowchart TD"]
+    counter = [0]
+    name_to_id: dict[str, str] = {}
+    deferred_gotos: list[tuple[str, str]] = []
+
+    def next_id(prefix: str = "s") -> str:
+        node_id = f"{prefix}{counter[0]}"
+        counter[0] += 1
+        return node_id
+
+    def render_steps(steps: list, prev_id: str | None = None) -> str | None:
+        for step in steps:
+            if "block" in step:
+                prev_id = render_block(step, prev_id)
+            elif "parallel" in step:
+                prev_id = render_parallel(step, prev_id)
+            else:
+                prev_id = render_regular(step, prev_id)
+        return prev_id
+
+    def render_regular(step: dict, prev_id: str | None) -> str:
+        node_id = next_id()
+        step_name = _sanitize_mermaid(step.get("name", "unnamed"))
+        module = _detect_module(step)
+        label = f"{step_name}&lt;br/&gt;&lt;i&gt;{module or 'unknown'}&lt;/i&gt;"
+
+        if step.get("name"):
+            name_to_id[step["name"]] = node_id
+
+        when_expr = step.get("when")
+        if when_expr:
+            decision_id = next_id("d")
+            cond_text = _sanitize_mermaid(_truncate(str(when_expr), 60))
+            lines.append(f'    {decision_id}{{"{cond_text}"}}')
+            if prev_id:
+                lines.append(f"    {prev_id} --> {decision_id}")
+            lines.append(f'    {node_id}["{label}"]')
+            lines.append(f"    {decision_id} -->|yes| {node_id}")
+        else:
+            lines.append(f'    {node_id}["{label}"]')
+            if prev_id:
+                lines.append(f"    {prev_id} --> {node_id}")
+
+        if step.get("goto"):
+            deferred_gotos.append((node_id, step["goto"]))
+
+        if step.get("loop"):
+            loop_expr = _sanitize_mermaid(_truncate(str(step["loop"]), 40))
+            lines.append(f'    {node_id} -->|"loop: {loop_expr}"| {node_id}')
+
+        return node_id
+
+    def render_parallel(step: dict, prev_id: str | None) -> str:
+        fork_id = next_id("fork")
+        join_id = next_id("join")
+        step_name = _sanitize_mermaid(step.get("name", "parallel"))
+        lines.append(f'    {fork_id}[["{step_name}: fork"]]')
+        if prev_id:
+            lines.append(f"    {prev_id} --> {fork_id}")
+
+        branches = step.get("parallel", [])
+        for branch in branches:
+            branch_id = next_id()
+            b_name = _sanitize_mermaid(branch.get("name", "branch"))
+            b_module = _detect_module(branch)
+            b_label = f"{b_name}&lt;br/&gt;&lt;i&gt;{b_module or 'unknown'}&lt;/i&gt;"
+            lines.append(f'    {branch_id}["{b_label}"]')
+            lines.append(f"    {fork_id} --> {branch_id}")
+            lines.append(f"    {branch_id} --> {join_id}")
+
+        lines.append(f'    {join_id}[["join"]]')
+        return join_id
+
+    def render_block(step: dict, prev_id: str | None) -> str:
+        block_sg_id = next_id("blk")
+        block_steps = step.get("block", [])
+        rescue_steps = step.get("rescue", [])
+        always_steps = step.get("always", [])
+
+        lines.append(f"    subgraph {block_sg_id} [Block]")
+        last_block = render_steps(block_steps)
+        lines.append("    end")
+        if prev_id:
+            lines.append(f"    {prev_id} --> {block_sg_id}")
+
+        last_node = last_block
+
+        if rescue_steps:
+            rescue_sg_id = next_id("rsc")
+            lines.append(f"    subgraph {rescue_sg_id} [Rescue]")
+            render_steps(rescue_steps)
+            lines.append("    end")
+            lines.append(
+                f'    {block_sg_id} -.->|"on failure"| {rescue_sg_id}'
+            )
+
+        if always_steps:
+            always_sg_id = next_id("alw")
+            lines.append(f"    subgraph {always_sg_id} [Always]")
+            last_always = render_steps(always_steps)
+            lines.append("    end")
+            lines.append(f"    {block_sg_id} --> {always_sg_id}")
+            last_node = last_always
+
+        return last_node or block_sg_id
+
+    render_steps(steps)
+
+    for from_id, target_name in deferred_gotos:
+        target_id = name_to_id.get(target_name)
+        if target_id:
+            lines.append(f"    {from_id} -.-> {target_id}")
+
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def show_pipeline(name: str, view: str = "summary") -> str:
+    """Show a pipeline definition without starting it.
+
+    Args:
+        name: Pipeline name (e.g. 'moff-create', 'code-review').
+        view: View mode: 'summary' (structured overview), 'visual' (mermaid flowchart), 'export' (raw YAML).
+    """
+    if view not in ("summary", "visual", "export"):
+        return json.dumps(
+            {"error": f"Invalid view '{view}'. Must be one of: summary, visual, export"}
+        )
+
+    pipelines, extensions, conflicts, near_misses = _discover()
+    path = _resolve_pipeline(name, pipelines, conflicts, near_misses)
+    has_extension = name in extensions
+
+    if view == "export":
+        with open(path) as f:
+            content = f.read()
+        return json.dumps({"format": "yaml", "content": content})
+
+    with open(path) as f:
+        data = yaml.safe_load(f)
+
+    if view == "visual":
+        diagram = _build_mermaid(data)
+        return json.dumps({"format": "mermaid", "diagram": diagram})
+
+    return json.dumps(_build_summary(data, name, path, has_extension), indent=2)
 
 
 if __name__ == "__main__":

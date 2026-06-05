@@ -426,6 +426,264 @@ class TestListAvailablePipelines:
             assert out["pipelines"]["with-ext"]["has_extension"] is True
 
 
+class TestShowPipeline:
+    # --- Summary view ---
+
+    def test_summary_basic(self, bundled_dir):
+        _write_pipeline(bundled_dir, "basic", _simple_pipeline("Basic"))
+        raw = order66_server.show_pipeline("basic")
+        out = json.loads(raw)
+        assert out["pipeline"]["name"] == "Basic"
+        assert out["total_step_count"] == 2
+        assert len(out["steps"]) == 2
+        assert out["steps"][0]["name"] == "Step One"
+        assert out["steps"][0]["module"] == "message"
+        assert out["steps"][1]["module"] == "skill"
+        assert out["has_extension"] is False
+
+    def test_summary_with_description(self, bundled_dir):
+        pipeline = _simple_pipeline("Described")
+        pipeline["pipeline"]["description"] = "A test pipeline"
+        pipeline["pipeline"]["max_iterations"] = 50
+        _write_pipeline(bundled_dir, "described", pipeline)
+        raw = order66_server.show_pipeline("described")
+        out = json.loads(raw)
+        assert out["pipeline"]["description"] == "A test pipeline"
+        assert out["pipeline"]["max_iterations"] == 50
+
+    def test_summary_with_vars(self, bundled_dir):
+        pipeline = _simple_pipeline("Vars")
+        pipeline["vars"] = {"timeout": 3600, "retries": 3}
+        _write_pipeline(bundled_dir, "with-vars", pipeline)
+        raw = order66_server.show_pipeline("with-vars")
+        out = json.loads(raw)
+        assert out["vars"]["timeout"] == 3600
+        assert out["vars"]["retries"] == 3
+
+    def test_summary_step_detail(self, bundled_dir):
+        pipeline = {
+            "pipeline": {"name": "Detail"},
+            "vars": {},
+            "steps": [
+                {"name": "Run cmd", "bash": {"command": "echo hello"}},
+                {"name": "Call skill", "skill": {"skill_name": "code-review"}},
+                {"name": "Show msg", "message": {"text": "Done!"}},
+            ],
+        }
+        _write_pipeline(bundled_dir, "detail", pipeline)
+        raw = order66_server.show_pipeline("detail")
+        out = json.loads(raw)
+        assert out["steps"][0]["detail"] == "echo hello"
+        assert out["steps"][1]["detail"] == "code-review"
+        assert out["steps"][2]["detail"] == "Done!"
+
+    def test_summary_modifiers(self, bundled_dir):
+        pipeline = {
+            "pipeline": {"name": "Mods"},
+            "vars": {},
+            "steps": [
+                {
+                    "name": "Conditional",
+                    "message": {"text": "maybe"},
+                    "when": "{{ do_it }}",
+                    "register": "result",
+                },
+            ],
+        }
+        _write_pipeline(bundled_dir, "mods", pipeline)
+        raw = order66_server.show_pipeline("mods")
+        out = json.loads(raw)
+        mods = out["steps"][0]["modifiers"]
+        assert mods["when"] == "{{ do_it }}"
+        assert mods["register"] == "result"
+
+    def test_summary_block_container(self, bundled_dir):
+        pipeline = {
+            "pipeline": {"name": "Block"},
+            "vars": {},
+            "steps": [
+                {
+                    "name": "Try it",
+                    "block": [
+                        {"name": "Inner", "message": {"text": "try"}},
+                    ],
+                    "rescue": [
+                        {"name": "Handle", "message": {"text": "rescue"}},
+                    ],
+                    "always": [
+                        {"name": "Cleanup", "message": {"text": "always"}},
+                    ],
+                },
+            ],
+        }
+        _write_pipeline(bundled_dir, "block-test", pipeline)
+        raw = order66_server.show_pipeline("block-test")
+        out = json.loads(raw)
+        step = out["steps"][0]
+        assert step["type"] == "block"
+        assert len(step["block"]) == 1
+        assert len(step["rescue"]) == 1
+        assert len(step["always"]) == 1
+        assert out["total_step_count"] == 3
+
+    def test_summary_parallel_container(self, bundled_dir):
+        pipeline = {
+            "pipeline": {"name": "Parallel"},
+            "vars": {},
+            "steps": [
+                {
+                    "name": "Fan out",
+                    "parallel": [
+                        {"name": "Branch A", "bash": {"command": "echo a"}},
+                        {"name": "Branch B", "bash": {"command": "echo b"}},
+                    ],
+                },
+            ],
+        }
+        _write_pipeline(bundled_dir, "parallel-test", pipeline)
+        raw = order66_server.show_pipeline("parallel-test")
+        out = json.loads(raw)
+        step = out["steps"][0]
+        assert step["type"] == "parallel"
+        assert len(step["branches"]) == 2
+        assert out["total_step_count"] == 2
+
+    def test_summary_has_extension(self, tmp_path, bundled_dir):
+        _write_pipeline(bundled_dir, "ext-show", _simple_pipeline("ExtShow"))
+        ext_dir = tmp_path / "plug" / "extensions"
+        ext_dir.mkdir(parents=True)
+        ext_data = {"extension": {"name": "ext-show"}, "steps_append": []}
+        with open(ext_dir / "ext-show.yml", "w") as f:
+            yaml.dump(ext_data, f)
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path]):
+            raw = order66_server.show_pipeline("ext-show")
+            out = json.loads(raw)
+            assert out["has_extension"] is True
+
+    def test_summary_default_view(self, bundled_dir):
+        _write_pipeline(bundled_dir, "default", _simple_pipeline("Default"))
+        raw = order66_server.show_pipeline("default")
+        out = json.loads(raw)
+        assert "pipeline" in out
+        assert "steps" in out
+
+    # --- Visual view ---
+
+    def test_visual_returns_mermaid(self, bundled_dir):
+        _write_pipeline(bundled_dir, "viz", _simple_pipeline("Viz"))
+        raw = order66_server.show_pipeline("viz", view="visual")
+        out = json.loads(raw)
+        assert out["format"] == "mermaid"
+        assert "flowchart TD" in out["diagram"]
+
+    def test_visual_contains_step_names(self, bundled_dir):
+        _write_pipeline(bundled_dir, "viz-names", _simple_pipeline("VizNames"))
+        raw = order66_server.show_pipeline("viz-names", view="visual")
+        out = json.loads(raw)
+        assert "Step One" in out["diagram"]
+        assert "Step Two" in out["diagram"]
+
+    def test_visual_contains_module_types(self, bundled_dir):
+        _write_pipeline(bundled_dir, "viz-mods", _simple_pipeline("VizMods"))
+        raw = order66_server.show_pipeline("viz-mods", view="visual")
+        out = json.loads(raw)
+        assert "message" in out["diagram"]
+        assert "skill" in out["diagram"]
+
+    def test_visual_conditional_diamond(self, bundled_dir):
+        pipeline = {
+            "pipeline": {"name": "Cond"},
+            "vars": {},
+            "steps": [
+                {"name": "Check", "message": {"text": "hi"}, "when": "{{ ready }}"},
+            ],
+        }
+        _write_pipeline(bundled_dir, "viz-cond", pipeline)
+        raw = order66_server.show_pipeline("viz-cond", view="visual")
+        out = json.loads(raw)
+        assert "{" in out["diagram"] or "&#123;" in out["diagram"]
+
+    def test_visual_goto_dashed_edge(self, bundled_dir):
+        pipeline = {
+            "pipeline": {"name": "Goto"},
+            "vars": {},
+            "steps": [
+                {"name": "Start", "message": {"text": "hi"}},
+                {"name": "Jump", "message": {"text": "jump"}, "goto": "Start"},
+            ],
+        }
+        _write_pipeline(bundled_dir, "viz-goto", pipeline)
+        raw = order66_server.show_pipeline("viz-goto", view="visual")
+        out = json.loads(raw)
+        assert "-.->" in out["diagram"]
+
+    def test_visual_parallel_fork_join(self, bundled_dir):
+        pipeline = {
+            "pipeline": {"name": "Par"},
+            "vars": {},
+            "steps": [
+                {
+                    "name": "Fan",
+                    "parallel": [
+                        {"name": "A", "bash": {"command": "echo a"}},
+                        {"name": "B", "bash": {"command": "echo b"}},
+                    ],
+                },
+            ],
+        }
+        _write_pipeline(bundled_dir, "viz-par", pipeline)
+        raw = order66_server.show_pipeline("viz-par", view="visual")
+        out = json.loads(raw)
+        assert "fork" in out["diagram"]
+        assert "join" in out["diagram"]
+
+    def test_visual_loop_self_edge(self, bundled_dir):
+        pipeline = {
+            "pipeline": {"name": "Loop"},
+            "vars": {},
+            "steps": [
+                {"name": "Repeat", "message": {"text": "again"}, "loop": "{{ items }}"},
+            ],
+        }
+        _write_pipeline(bundled_dir, "viz-loop", pipeline)
+        raw = order66_server.show_pipeline("viz-loop", view="visual")
+        out = json.loads(raw)
+        assert "loop:" in out["diagram"]
+
+    # --- Export view ---
+
+    def test_export_returns_yaml(self, bundled_dir):
+        pipeline = _simple_pipeline("Export")
+        _write_pipeline(bundled_dir, "export", pipeline)
+        raw = order66_server.show_pipeline("export", view="export")
+        out = json.loads(raw)
+        assert out["format"] == "yaml"
+        parsed = yaml.safe_load(out["content"])
+        assert parsed["pipeline"]["name"] == "Export"
+
+    def test_export_preserves_content(self, bundled_dir):
+        pipeline = _simple_pipeline("Preserve")
+        _write_pipeline(bundled_dir, "preserve", pipeline)
+        raw = order66_server.show_pipeline("preserve", view="export")
+        out = json.loads(raw)
+        parsed = yaml.safe_load(out["content"])
+        assert len(parsed["steps"]) == 2
+
+    # --- Error cases ---
+
+    def test_unknown_pipeline(self, bundled_dir):
+        with pytest.raises(FileNotFoundError, match="not found"):
+            order66_server.show_pipeline("nonexistent")
+
+    def test_invalid_view_mode(self, bundled_dir):
+        _write_pipeline(bundled_dir, "inv", _simple_pipeline("Inv"))
+        raw = order66_server.show_pipeline("inv", view="invalid")
+        out = json.loads(raw)
+        assert "error" in out
+        assert "invalid" in out["error"].lower() or "Invalid" in out["error"]
+
+
 class TestCwdPropagation:
     def test_cwd_passed_to_engine(self, bundled_dir, tmp_path):
         pipeline = {

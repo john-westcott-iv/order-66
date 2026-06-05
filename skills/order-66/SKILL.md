@@ -1,13 +1,14 @@
 ---
 name: order-66
 description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-inspired YAML pipeline definitions and issues plain English instructions to the orchestrator. All control flow is deterministic Python — the orchestrator just does what it's told."
-argument-hint: "pipeline: <name> [vars: {JSON}] | list"
+argument-hint: "pipeline: <name> [vars: {JSON}] | list | show: <name> [view: summary|visual|export]"
 model: claude-opus-4-6
 allowed-tools:
   - "mcp__order-66__start_pipeline"
   - "mcp__order-66__execute_step"
   - "mcp__order-66__list_pipelines"
   - "mcp__order-66__list_available_pipelines"
+  - "mcp__order-66__show_pipeline"
   - "mcp__order-66__get_status"
   - Read
   - Write
@@ -56,6 +57,19 @@ Parse the skill argument for one of:
 If the argument is `list` (or empty with no pipeline specified):
 
 Call `mcp__order-66__list_available_pipelines()` and present the results to the user as a table with columns: Name, Path, Has Extension. If there are conflicts or near-misses, show those in separate sections so the user can fix them.
+
+Then stop — do not start a pipeline.
+
+### Show Mode
+
+If the argument matches `show: <pipeline-name>` with optional `view: summary|visual|export`:
+
+Call `mcp__order-66__show_pipeline(name="<pipeline-name>", view="<view>")`.
+
+- Default view is `summary` if not specified.
+- `summary`: Displays structured pipeline overview (metadata, vars, steps with module types and details, modifiers).
+- `visual`: Returns a Mermaid flowchart diagram of the pipeline flow.
+- `export`: Returns the raw YAML content of the pipeline.
 
 Then stop — do not start a pipeline.
 
