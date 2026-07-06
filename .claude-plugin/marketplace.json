@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "order-66",
-      "source": "..",
+      "source": ".",
       "description": "Data-driven pipeline engine for Claude Code — execute YAML-defined workflows with control flow, state management, and extensibility.",
       "version": "0.1.0",
       "category": "development",
