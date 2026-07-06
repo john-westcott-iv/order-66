@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "order-66",
+  "owner": {
+    "name": "John Westcott IV"
+  },
+  "plugins": [
+    {
+      "name": "order-66",
+      "source": "..",
+      "description": "Data-driven pipeline engine for Claude Code — execute YAML-defined workflows with control flow, state management, and extensibility.",
+      "version": "0.1.0",
+      "category": "development",
+      "keywords": ["pipeline", "workflow", "mcp", "automation"]
+    }
+  ]
+}
