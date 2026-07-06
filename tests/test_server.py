@@ -1,6 +1,7 @@
 """Tests for Order 66 MCP server tools — called as plain Python functions."""
 
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -698,3 +699,111 @@ class TestCwdPropagation:
 
         engine = order66_server._engines[pid]
         assert engine.cwd == target_dir
+
+
+class TestScanRoots:
+    def test_project_local_pipeline_discovered(self, tmp_path, bundled_dir):
+        project_dir = tmp_path / "project" / ".claude" / "pipelines"
+        project_dir.mkdir(parents=True)
+        _write_pipeline(project_dir, "local-only", _simple_pipeline("Local"))
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path / "project" / ".claude"]):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert "local-only" in out["pipelines"]
+
+    def test_global_pipeline_discovered(self, tmp_path, bundled_dir):
+        global_dir = tmp_path / "global-claude" / "pipelines"
+        global_dir.mkdir(parents=True)
+        _write_pipeline(global_dir, "global-only", _simple_pipeline("Global"))
+
+        with patch.object(order66_server, "SCAN_ROOTS", [tmp_path / "global-claude"]):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert "global-only" in out["pipelines"]
+
+    def test_both_roots_scanned(self, tmp_path, bundled_dir):
+        project_dir = tmp_path / "project" / ".claude" / "pipelines"
+        project_dir.mkdir(parents=True)
+        global_dir = tmp_path / "global-claude" / "pipelines"
+        global_dir.mkdir(parents=True)
+
+        _write_pipeline(project_dir, "proj-pipe", _simple_pipeline("Project"))
+        _write_pipeline(global_dir, "glob-pipe", _simple_pipeline("Global"))
+
+        with patch.object(
+            order66_server, "SCAN_ROOTS",
+            [tmp_path / "project" / ".claude", tmp_path / "global-claude"],
+        ):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert "proj-pipe" in out["pipelines"]
+            assert "glob-pipe" in out["pipelines"]
+
+    def test_nonexistent_scan_root_ignored(self, tmp_path, bundled_dir):
+        _write_pipeline(bundled_dir, "bundled", _simple_pipeline("Bundled"))
+
+        with patch.object(
+            order66_server, "SCAN_ROOTS",
+            [tmp_path / "does-not-exist", tmp_path / "also-missing"],
+        ):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert "bundled" in out["pipelines"]
+
+    def test_same_name_across_roots_conflicts(self, tmp_path, bundled_dir):
+        project_dir = tmp_path / "project" / ".claude" / "pipelines"
+        project_dir.mkdir(parents=True)
+        global_dir = tmp_path / "global-claude" / "pipelines"
+        global_dir.mkdir(parents=True)
+
+        _write_pipeline(project_dir, "shared", _simple_pipeline("Project"))
+        _write_pipeline(global_dir, "shared", _simple_pipeline("Global"))
+
+        with patch.object(
+            order66_server, "SCAN_ROOTS",
+            [tmp_path / "project" / ".claude", tmp_path / "global-claude"],
+        ):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert "shared" not in out["pipelines"]
+            assert "shared" in out["conflicts"]
+
+    def test_extension_discovered_across_roots(self, tmp_path, bundled_dir):
+        _write_pipeline(bundled_dir, "ext-multi", _simple_pipeline("ExtMulti"))
+
+        ext_dir = tmp_path / "project" / ".claude" / "extensions"
+        ext_dir.mkdir(parents=True)
+        ext_data = {"extension": {"name": "ext-multi"}, "steps_append": []}
+        with open(ext_dir / "ext-multi.yml", "w") as f:
+            yaml.dump(ext_data, f)
+
+        with patch.object(
+            order66_server, "SCAN_ROOTS",
+            [tmp_path / "project" / ".claude"],
+        ):
+            raw = order66_server.list_available_pipelines()
+            out = json.loads(raw)
+            assert out["pipelines"]["ext-multi"]["has_extension"] is True
+
+
+class TestClaudeDir:
+    def test_default_claude_dir(self):
+        with patch.dict("os.environ", {}, clear=False):
+            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            import importlib
+            importlib.reload(order66.utils)
+            assert order66.utils.CLAUDE_DIR == Path.home() / ".claude"
+
+    def test_custom_claude_config_dir(self, tmp_path):
+        custom_dir = str(tmp_path / "custom-claude")
+        with patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": custom_dir}):
+            import importlib
+            importlib.reload(order66.utils)
+            assert order66.utils.CLAUDE_DIR == Path(custom_dir)
+            assert order66.utils.STATE_DIR == Path(custom_dir) / "order-66" / "state"
+
+    def test_state_dir_under_claude_dir(self):
+        import importlib
+        importlib.reload(order66.utils)
+        assert order66.utils.STATE_DIR == order66.utils.CLAUDE_DIR / "order-66" / "state"
