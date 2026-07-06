@@ -4,7 +4,14 @@ description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-
 argument-hint: "pipeline: <name> [vars: {JSON}] | list | show: <name> [view: summary|visual|export]"
 model: claude-opus-4-6
 allowed-tools:
-  - "plugin:order-66:order-66"
+  - "plugin:order-66:order-66 - start_pipeline"
+  - "plugin:order-66:order-66 - execute_step"
+  - "plugin:order-66:order-66 - list_pipelines"
+  - "plugin:order-66:order-66 - list_available_pipelines"
+  - "plugin:order-66:order-66 - show_pipeline"
+  - "plugin:order-66:order-66 - get_status"
+  - "plugin:order-66:order-66 - get_schema"
+  - "plugin:order-66:order-66 - validate_pipeline"
   - Read
   - Write
   - "Bash(mkdir *)"
