@@ -14,13 +14,14 @@ from order66.inquisitor import (
     validate_pipeline as _validate,
 )
 from order66.modules import MODULE_KEYS
+from order66 import utils
 
 mcp = FastMCP("order-66")
 _engines: dict[str, PipelineEngine] = {}
 
 BUNDLED_PIPELINES = Path(__file__).resolve().parents[2] / "pipelines"
-SCAN_ROOTS = [Path.home() / ".claude", Path("/sandbox")]
-STATE_DIR = Path("/sandbox/aap-sdlc/order-66")
+SCAN_ROOTS = [Path.cwd() / ".claude", utils.CLAUDE_DIR]
+STATE_DIR = utils.STATE_DIR
 
 
 def _check_pipeline_yaml(path: Path) -> tuple[bool, str | None]:

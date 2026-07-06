@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
-STATE_DIR = Path("/sandbox/aap-sdlc/order-66")
+CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+STATE_DIR = CLAUDE_DIR / "order-66" / "state"
 
 
 def canonicalize_value(raw: str) -> str:

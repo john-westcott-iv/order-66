@@ -9,13 +9,14 @@ from order66.extensions import (
 )
 from order66.resolver import JinjaResolver
 from order66.state import PipelineState, Position
-from order66.utils import STATE_DIR, compute_state_hash
+from order66.utils import CLAUDE_DIR, STATE_DIR, compute_state_hash
 
 __all__ = [
     "PipelineEngine",
     "JinjaResolver",
     "PipelineState",
     "Position",
+    "CLAUDE_DIR",
     "STATE_DIR",
     "compute_state_hash",
     "discover_extension",
