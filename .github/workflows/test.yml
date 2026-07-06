@@ -22,7 +22,7 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --directory servers/order-66
+        run: uv sync
 
       - name: Run tests
-        run: uv run --directory servers/order-66 pytest tests/ -v
+        run: uv run pytest tests/ -v

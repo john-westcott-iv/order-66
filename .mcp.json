@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "order-66": {
+      "command": "uv",
+      "args": ["run", "--directory", "${CLAUDE_PLUGIN_ROOT}", "python", "-m", "order66"],
+      "env": {}
+    }
+  }
+}

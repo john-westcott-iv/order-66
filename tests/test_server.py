@@ -34,12 +34,9 @@ sys.modules.setdefault("mcp", _mcp_stub)
 sys.modules.setdefault("mcp.server", _mcp_server_stub)
 sys.modules.setdefault("mcp.server.fastmcp", _mcp_fastmcp_stub)
 
-# Add server directory to path (order66 package + server.py both live there)
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 import order66.engine  # noqa: E402
 import order66.utils  # noqa: E402
-import server as order66_server  # noqa: E402
+import order66.server as order66_server  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

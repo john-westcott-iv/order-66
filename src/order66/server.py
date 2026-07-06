@@ -18,7 +18,7 @@ from order66.modules import MODULE_KEYS
 mcp = FastMCP("order-66")
 _engines: dict[str, PipelineEngine] = {}
 
-BUNDLED_PIPELINES = Path(__file__).parent / "pipelines"
+BUNDLED_PIPELINES = Path(__file__).resolve().parents[2] / "pipelines"
 SCAN_ROOTS = [Path.home() / ".claude", Path("/sandbox")]
 STATE_DIR = Path("/sandbox/aap-sdlc/order-66")
 
@@ -643,5 +643,3 @@ def show_pipeline(name: str, view: str = "summary") -> str:
     return json.dumps(_build_summary(data, name, path, has_extension), indent=2)
 
 
-if __name__ == "__main__":
-    mcp.run(transport="stdio")
