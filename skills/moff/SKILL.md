@@ -5,8 +5,7 @@ argument-hint: "[create] | validate [pipeline-path]"
 model: claude-opus-4-6
 allowed-tools:
   - Skill(order-66)
-  - "mcp__order-66__get_schema"
-  - "mcp__order-66__validate_pipeline"
+  - "plugin:order-66:order-66"
 ---
 
 # Moff

@@ -4,12 +4,7 @@ description: "Data-driven pipeline engine for Claude Code skills. Reads Ansible-
 argument-hint: "pipeline: <name> [vars: {JSON}] | list | show: <name> [view: summary|visual|export]"
 model: claude-opus-4-6
 allowed-tools:
-  - "mcp__order-66__start_pipeline"
-  - "mcp__order-66__execute_step"
-  - "mcp__order-66__list_pipelines"
-  - "mcp__order-66__list_available_pipelines"
-  - "mcp__order-66__show_pipeline"
-  - "mcp__order-66__get_status"
+  - "plugin:order-66:order-66"
   - Read
   - Write
   - "Bash(mkdir *)"
@@ -56,7 +51,7 @@ Parse the skill argument for one of:
 
 If the argument is `list` (or empty with no pipeline specified):
 
-Call `mcp__order-66__list_available_pipelines()` and present the results to the user as a table with columns: Name, Path, Has Extension. If there are conflicts or near-misses, show those in separate sections so the user can fix them.
+Call `list_available_pipelines()` and present the results to the user as a table with columns: Name, Path, Has Extension. If there are conflicts or near-misses, show those in separate sections so the user can fix them.
 
 Then stop — do not start a pipeline.
 
@@ -64,7 +59,7 @@ Then stop — do not start a pipeline.
 
 If the argument matches `show: <pipeline-name>` with optional `view: summary|visual|export`:
 
-Call `mcp__order-66__show_pipeline(name="<pipeline-name>", view="<view>")`.
+Call `show_pipeline(name="<pipeline-name>", view="<view>")`.
 
 - Default view is `summary` if not specified.
 - `summary`: Displays structured pipeline overview (metadata, vars, steps with module types and details, modifiers).
@@ -78,7 +73,7 @@ Then stop — do not start a pipeline.
 Call the MCP tool to start a new pipeline:
 
 ```
-mcp__order-66__start_pipeline(name="<pipeline-name>", run_vars="<json>", cwd="<working-directory>")
+start_pipeline(name="<pipeline-name>", run_vars="<json>", cwd="<working-directory>")
 ```
 
 - `name`: The pipeline name from the skill argument
@@ -93,7 +88,7 @@ Parse the JSON response. Apply Rule 1 for any `task_ops` in the response.
 2. **Do what the instruction says** — invoke a skill, spawn an agent, ask the user, display a message, etc.
 3. **Call execute_step** with your result:
    ```
-   mcp__order-66__execute_step(pipeline_id="<id>", previous_result="<json>")
+   execute_step(pipeline_id="<id>", previous_result="<json>")
    ```
    Where `previous_result` is a JSON string: `{"status": "success", "result": <output>}` or `{"status": "failure", "error": "<what went wrong>"}`
 4. **Read the response** — apply Rule 1 for task operations, then execute the next step instruction
